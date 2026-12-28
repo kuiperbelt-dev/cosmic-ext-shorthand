@@ -1,0 +1,33 @@
+[package]
+name = "cosmic-ext-typing"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+license = "GPL-3.0-or-later"
+description = "Puts text into other programs on the COSMIC desktop, for several apps at a time"
+publish = false
+
+[dependencies]
+cosmic-protocols = { git = "https://github.com/pop-os/cosmic-protocols", default-features = false, features = ["client"] }
+libc = "0.2"
+rustix = { version = "1", features = ["event", "fs", "net", "process"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-segmentation = "1"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+xkbcommon = { version = "0.8", default-features = false, features = ["wayland"] }
+
+[profile.release]
+debug = 1
+lto = "thin"
+# The desktop gives the keyboard back when the process ends. A thread that dies alone would keep it.
+panic = "abort"
+
+[dev-dependencies]
+tempfile = "3"
+
+[[bin]]
+name = "typing"
+path = "src/main.rs"

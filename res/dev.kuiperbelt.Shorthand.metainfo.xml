@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<component type="desktop-application">
+  <id>dev.kuiperbelt.Shorthand</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Shorthand</name>
+  <summary>Text expander for the COSMIC™ desktop</summary>
+  <developer id="io.github.prestonbrown">
+    <name>Preston Brown</name>
+  </developer>
+  <description>
+    <p>Type a short abbreviation in any program and get the whole text.</p>
+    <ul>
+      <li>Keep your addresses, replies and signatures in one place, in groups of your own</li>
+      <li>Put in dates, the time, what you copied, and blanks and choices to fill in</li>
+      <li>Search your snippets from any program with a shortcut</li>
+      <li>Nothing you type is saved, and nothing is sent anywhere</li>
+    </ul>
+  </description>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Your snippets, and one of them open</caption>
+      <image>https://raw.githubusercontent.com/kuiperbelt-dev/cosmic-ext-shorthand/main/docs/images/main.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Blanks and choices are asked for first</caption>
+      <image>https://raw.githubusercontent.com/kuiperbelt-dev/cosmic-ext-shorthand/main/docs/images/form.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Search from any program</caption>
+      <image>https://raw.githubusercontent.com/kuiperbelt-dev/cosmic-ext-shorthand/main/docs/images/search.png</image>
+    </screenshot>
+  </screenshots>
+  <launchable type="desktop-id">dev.kuiperbelt.Shorthand.desktop</launchable>
+  <url type="homepage">https://github.com/kuiperbelt-dev/cosmic-ext-shorthand</url>
+  <url type="bugtracker">https://github.com/kuiperbelt-dev/cosmic-ext-shorthand/issues</url>
+  <url type="vcs-browser">https://github.com/kuiperbelt-dev/cosmic-ext-shorthand</url>
+  <content_rating type="oars-1.1"/>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <provides>
+    <binary>cosmic-ext-shorthand</binary>
+  </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-28">
+      <description><p>First version.</p></description>
+    </release>
+  </releases>
+</component>

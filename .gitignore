@@ -1,0 +1,15 @@
+/target
+/shots/
+/BUILD-REPORT.md
+.cargo/
+.cargo-vendor/
+debian/cosmic-ext-shorthand/
+debian/.debhelper/
+debian/debhelper-build-stamp
+debian/files
+debian/*.log
+debian/*.substvars
+__pycache__/
+*-REPORT.md
+/.worktrees
+/dist

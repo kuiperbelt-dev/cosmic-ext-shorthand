@@ -1,0 +1,36 @@
+.TH COSMIC-EXT-SHORTHAND 1 "December 2026" "Shorthand"
+.SH NAME
+cosmic\-ext\-shorthand \- text expander for the COSMIC desktop
+.SH SYNOPSIS
+.B cosmic\-ext\-shorthand
+.br
+.B cosmic\-ext\-shorthand
+.B search
+.br
+.B cosmic\-ext\-shorthand
+.B serve
+.SH DESCRIPTION
+Without arguments, opens the window with your snippets.
+.SH OPTIONS
+.TP
+.B search
+Open the search popup over the program in use.
+.TP
+.B serve
+Expand abbreviations while the window is closed. Started at login; it ends when no snippet is on.
+.TP
+.BI \-\-show " NUMBER"
+Open the window at one snippet.
+.TP
+.BR \-\-version ", " \-V
+Print the version.
+.TP
+.BR \-\-help ", " \-h
+Print the usage.
+.SH FILES
+.TP
+.I ~/.local/share/cosmic\-ext\-shorthand/snippets.json
+Your snippets.
+.TP
+.I ~/.config/cosmic/dev.kuiperbelt.Shorthand/
+Settings.

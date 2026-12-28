@@ -1,0 +1,24 @@
+Source: cosmic-ext-shorthand
+Section: utils
+Priority: optional
+Maintainer: Preston Brown <7024735+prestonbrown@users.noreply.github.com>
+Build-Depends:
+    debhelper-compat (=13),
+    just (>= 1.13),
+    libxkbcommon-dev,
+    pkg-config,
+    rust-all,
+Standards-Version: 4.6.2
+Homepage: https://github.com/kuiperbelt-dev/cosmic-ext-shorthand
+Vcs-Browser: https://github.com/kuiperbelt-dev/cosmic-ext-shorthand
+Vcs-Git: https://github.com/kuiperbelt-dev/cosmic-ext-shorthand.git
+Rules-Requires-Root: no
+
+Package: cosmic-ext-shorthand
+Architecture: amd64 arm64
+Depends: ${misc:Depends}, ${shlibs:Depends}, libwayland-client0, libxkbcommon0
+Recommends: xdg-utils
+Description: Text expander for the COSMIC(TM) desktop
+ Type a short abbreviation in any program and get the whole text. Snippets can
+ hold the date, what was copied and a place for the cursor, and a shortcut
+ opens a search over them. Nothing typed is saved or sent anywhere.

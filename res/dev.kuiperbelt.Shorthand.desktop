@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Shorthand
+GenericName=Text expander
+Comment=Type a few letters and get a whole text
+Keywords=snippets;text expander;abbreviation;autotext;templates;signature;
+Exec=cosmic-ext-shorthand
+Icon=dev.kuiperbelt.Shorthand
+Terminal=false
+Categories=Utility;
+StartupNotify=true

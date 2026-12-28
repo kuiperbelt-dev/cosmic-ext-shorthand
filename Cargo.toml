@@ -1,0 +1,46 @@
+[package]
+name = "cosmic-ext-shorthand"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Text snippets for the COSMIC desktop"
+repository = "https://github.com/kuiperbelt-dev/cosmic-ext-shorthand"
+
+[workspace]
+# The typing service is a program of its own that is built with the app.
+default-members = [".", "vendor/cosmic-ext-typing"]
+members = [".", "crates/shorthand-core", "crates/cosmic-keylabel", "crates/cosmic-shortcuts", "vendor/cosmic-ext-typing"]
+
+[dependencies]
+shorthand-core = { path = "crates/shorthand-core" }
+# Menus, drawer, sidebar, search box and empty page, the same in every app (vendor/README.md).
+cosmic-ext-parts = { path = "vendor/cosmic-ext-parts" }
+cosmic-keylabel = { path = "crates/cosmic-keylabel" }
+cosmic-shortcuts = { path = "crates/cosmic-shortcuts" }
+# The service that watches typing and puts text into other programs (tools/sync-typing.sh).
+cosmic-ext-typing = { path = "vendor/cosmic-ext-typing" }
+# Software renderer only: the GPU renderer starts later and uses more memory.
+libcosmic = { git = "https://github.com/pop-os/libcosmic.git", default-features = false, features = ["winit", "wayland", "tokio", "multi-window", "desktop", "desktop-systemd-scope", "single-instance", "xdg-portal", "about"] }
+i18n-embed = { version = "0.16", features = ["fluent-system", "desktop-requester"] }
+i18n-embed-fl = "0.10"
+libc = "0.2"
+notify = "8"
+rust-embed = "8"
+tokio = { version = "1", features = ["rt", "time", "sync"] }
+futures = "0.3"
+unicode-segmentation = "1"
+wl-clipboard-rs = "0.9"
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"
+
+[profile.release]
+debug = 1
+lto = "thin"
+# The typing service must end as a whole: a thread that dies alone would keep the keyboard.
+panic = "abort"
+
+# The software renderer's damage grouping, see vendor/iced_graphics/PATCH.md.
+[patch."https://github.com/pop-os/libcosmic.git"]
+iced_graphics = { path = "vendor/iced_graphics" }
