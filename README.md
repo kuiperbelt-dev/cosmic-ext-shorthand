@@ -39,6 +39,8 @@ Click **New**, write an abbreviation such as `;addr`, and the text it stands for
 
 Start your abbreviations with `;` and they work at the last letter. One that begins with a letter, such as `omw`, waits for the space, the punctuation or Enter after it, so it doesn't go off inside a word.
 
+Press **Backspace** right after a snippet goes in, and you get your abbreviation back.
+
 **Insert** puts more than plain text into a snippet:
 
 | Insert | What you get |
@@ -53,13 +55,14 @@ Start your abbreviations with `;` and they work at the last letter. One that beg
 
 Click **Set up** to search all your snippets from any program with **Super+Shift+;**.
 
+**File > Export…** and **Import…** take your snippets to another computer, or give some to a colleague.
+
 ## Known limits
 
 - Password fields get nothing.
 - In terminals, and in programs that may have one, such as VS Code, the lines of a snippet are joined into one.
 - Some older programs don't tell the desktop where you're typing. Snippets expand in them only if they are terminals or code editors.
 - It can't run beside another input method, such as the one for Chinese or Japanese. The window says so.
-- To change a blank, a choice or a date in a snippet, delete it and insert it again.
 - English only.
 
 ## Privacy and files

@@ -966,8 +966,9 @@ dependencies = [
 
 [[package]]
 name = "cosmic-ext-shorthand"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "ashpd",
  "cosmic-ext-parts",
  "cosmic-ext-typing",
  "cosmic-keylabel",

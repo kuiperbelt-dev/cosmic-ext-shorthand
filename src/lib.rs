@@ -20,6 +20,7 @@ mod recent;
 pub mod serve;
 pub mod settings;
 mod tokens;
+mod transfer;
 mod view;
 
 use std::path::PathBuf;

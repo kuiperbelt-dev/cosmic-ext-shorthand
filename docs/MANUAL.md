@@ -17,7 +17,7 @@ This manual covers using it. For installing and building, see the [README](../RE
 - [Deleting and undoing](#deleting-and-undoing)
 - [Keyboard reference](#keyboard-reference)
 - [Privacy](#privacy)
-- [Backing up your snippets](#backing-up-your-snippets)
+- [Moving and sharing snippets](#moving-and-sharing-snippets)
 - [Troubleshooting](#troubleshooting)
 
 ## Your first snippet
@@ -45,6 +45,10 @@ An abbreviation needs at least two characters. A warning sign in the list marks 
 says what it is: two snippets have the same abbreviation, or one goes off before you can finish a longer one. With `;ad`
 in use, you never get to the end of `;addr`.
 
+If a snippet goes in where you don't want it, press **Backspace** as the very next key. The text goes away, and the
+abbreviation stays as you typed it. This doesn't work after Enter, after a snippet that asked for blanks, or for very long
+texts in some programs.
+
 ## What a snippet can hold
 
 Click **Insert** above the text:
@@ -59,7 +63,7 @@ Click **Insert** above the text:
 | Choice | One of your words, picked when Shorthand asks |
 | Cursor position | The place where you go on typing |
 
-If a snippet holds any of these, a preview below the text shows what comes out. To change one of these, delete it and insert it again.
+If a snippet holds any of these, a preview below the text shows what comes out. Click a date, a blank, a choice or another snippet in the text to change it.
 
 ## Blanks and choices
 
@@ -67,9 +71,14 @@ A snippet with blanks or choices opens a small window before its text goes in.
 
 ![The window that asks for a name and an answer](images/form.png)
 
-- **Tab** goes to the next field, **←** and **→** change a choice.
+- **Tab** goes to the next field, **Shift+Tab** to the one before. **←** and **→** change a choice.
 - **Enter** puts the text in. If you finished the abbreviation with Enter, press it again afterward.
 - **Esc** cancels and gives you back the letters you typed.
+
+A blank can hold something in advance: write it under **Filled in with** when you insert the blank. It is selected when you
+reach the field, so typing replaces it.
+
+Turn on **Several lines** for a longer answer. In that box **Enter** starts a new line, and **Ctrl+Enter** puts the text in.
 
 A blank with the same name in two places is asked for once.
 
@@ -110,6 +119,7 @@ If another snippet holds the one you delete, the message says so, and that snipp
 | Ctrl+N | New snippet |
 | ↑, ↓, Home, End | Choose a snippet |
 | Delete | Delete it |
+| Alt+Enter | Change the insert at the cursor |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+F | Search |
 | F2 | Rename the snippet |
@@ -126,10 +136,20 @@ If another snippet holds the one you delete, the message says so, and that snipp
 While a snippet is on and expanding isn't turned off, every key you press is checked for abbreviations, also when the
 window is closed. Nothing you type is saved, and Shorthand never uses the network. Password fields are left alone.
 
-## Backing up your snippets
+## Moving and sharing snippets
 
-They are all in one file: `~/.local/share/cosmic-ext-shorthand/snippets.json`. Copy it to another computer and you have them there
-too.
+**File > Export…** writes all your snippets and groups to one file. To give a colleague one group, right-click it and
+choose **Export group…**. Snippets that the group's snippets hold come along.
+
+**File > Import…** adds what is in such a file to your snippets. Nothing of yours is replaced:
+
+- A snippet you already have, with the same name, abbreviation, text and switch, is left out.
+- A group with the same name is used.
+- If an abbreviation is taken, your older snippet goes on expanding, and the list marks the new one.
+
+**Ctrl+Z** takes a whole import back.
+
+Your snippets are kept in `~/.local/share/cosmic-ext-shorthand/snippets.json`. A copy of that file is a backup.
 
 ## Troubleshooting
 

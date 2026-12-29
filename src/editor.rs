@@ -1,13 +1,14 @@
 //! The text of the open snippet. A marker is one letter to the keyboard and the pointer: the cursor steps over it,
 //! and one press deletes it.
 
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
 use cosmic::Renderer;
 use cosmic::iced::widget::text_editor::{Action, Content, Cursor, Edit, Motion, Position};
 use shorthand_core::render::{one_line, plain};
-use shorthand_core::{Dates, Library, Piece, Shift, Snippet, Unit};
+use shorthand_core::{Blank, Dates, Library, Piece, Shift, Snippet, Unit};
 
 use crate::fl;
 use crate::tokens;
@@ -82,7 +83,7 @@ pub fn label(piece: &Piece, library: &Library, dates: &Dates) -> String {
         Piece::Snippet(id) => library
             .get(*id)
             .map_or_else(|| fl!("chip-deleted"), |s| short(&title(library, s, dates))),
-        Piece::Blank(name) | Piece::Choice { name, .. } => short(name),
+        Piece::Blank(Blank { name, .. }) | Piece::Choice { name, .. } => short(name),
         Piece::Text(_) | Piece::Other(_) => String::new(),
     }
 }
@@ -119,6 +120,66 @@ impl Editor {
             first: true,
             last: true,
             ..changed
+        })
+    }
+
+    /// The piece the marker at these columns of a line stands for.
+    pub fn chip(&self, line: usize, at: Range<usize>) -> Option<Piece> {
+        match &tokens::decode(self.line(line).get(at)?)[..] {
+            [Piece::Text(_)] => None,
+            [piece] => Some(piece.clone()),
+            _ => None,
+        }
+    }
+
+    /// The line and columns of the changeable marker that is selected alone, or that the cursor is beside.
+    pub fn chip_at_cursor(&self) -> Option<(usize, Range<usize>)> {
+        let cursor = self.content.cursor();
+        let at = cursor.position;
+        let line = self.line(at.line);
+        let mut chips = tokens::spans(&line)
+            .into_iter()
+            .filter(|(_, kind)| kind.opens())
+            .map(|(r, _)| r);
+        let found = match cursor.selection {
+            Some(anchor) if anchor.line == at.line => {
+                let (a, b) = (anchor.column, at.column);
+                chips.find(|r| *r == (a.min(b)..a.max(b)))
+            }
+            Some(_) => None,
+            None => {
+                let chips: Vec<_> = chips.collect();
+                let before = chips.iter().find(|r| r.end == at.column);
+                before
+                    .or_else(|| chips.iter().find(|r| r.start == at.column))
+                    .cloned()
+            }
+        };
+        found.map(|r| (at.line, r))
+    }
+
+    /// Puts another piece in the place of `was`, and the cursor behind it. Nothing happens if `was` is not there.
+    pub fn replace(
+        &mut self,
+        line: usize,
+        at: Range<usize>,
+        was: &Piece,
+        piece: &Piece,
+        label: &str,
+    ) -> Option<Changed> {
+        if self.chip(line, at.clone()).as_ref() != Some(was) {
+            return None;
+        }
+        let changed = self.noted(|e| {
+            e.select(line, at.start, at.end);
+            let marker = tokens::marker(piece, label);
+            e.content
+                .perform(Action::Edit(Edit::Paste(Arc::new(marker))));
+        });
+        changed.map(|c| Changed {
+            first: true,
+            last: true,
+            ..c
         })
     }
 
@@ -206,6 +267,17 @@ impl Editor {
                 return;
             }
         }
+        // A double-click on a marker selects the whole of it. The click before put the cursor at one of its ends.
+        if matches!(action, Action::SelectWord) {
+            let at = cursor.position;
+            let line = self.line(at.line);
+            let marker = tokens::beside(&line, at.column, true)
+                .or_else(|| tokens::beside(&line, at.column, false));
+            if let Some(range) = marker {
+                self.select(at.line, range.start, range.end);
+                return;
+            }
+        }
         let forward = !matches!(
             action,
             Action::Move(Motion::Left | Motion::WordLeft | Motion::Home)
@@ -253,5 +325,40 @@ impl Editor {
             .map_or(line.len(), |n| at.column + n);
         before.push_str(&line[..end]);
         crate::chips::height(&before, width)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replacing_one_marker_of_several_leaves_the_rest() {
+        let blank = |name: &str| {
+            Piece::Blank(Blank {
+                name: name.into(),
+                ..Blank::default()
+            })
+        };
+        let text = |t: &str| Piece::Text(t.into());
+        let pieces = [
+            blank("A"),
+            text(" and "),
+            blank("A"),
+            text(" or "),
+            Piece::Time,
+        ];
+        let mut editor = Editor::new(&pieces, |_| "x".into());
+        let line = editor.line(0);
+        let second = tokens::spans(&line)[1].0.clone();
+
+        let changed = editor.replace(0, second.clone(), &blank("A"), &blank("Longer"), "Longer");
+
+        assert!(changed.is_some());
+        let mut wanted = pieces.to_vec();
+        wanted[2] = blank("Longer");
+        assert_eq!(editor.pieces(), wanted);
+        let behind = second.start + tokens::marker(&blank("Longer"), "Longer").len();
+        assert_eq!(editor.content.cursor().position.column, behind);
     }
 }

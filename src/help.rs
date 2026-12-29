@@ -37,6 +37,9 @@ fn describe(a: &MenuAction) -> (Group, String) {
     match a {
         A::New => (Snippets, fl!("menu-new")),
         A::NewGroup => (Snippets, fl!("menu-new-group")),
+        A::Import => (Snippets, fl!("menu-import")),
+        A::Export => (Snippets, fl!("menu-export")),
+        A::ExportGroup => (Snippets, fl!("menu-export-group")),
         A::Undo => (Snippets, fl!("menu-undo")),
         A::Redo => (Snippets, fl!("menu-redo")),
         A::TurnOn => (Snippets, fl!("menu-on")),
@@ -63,6 +66,12 @@ pub fn menu_keys(binds: &HashMap<KeyBind, MenuAction>) -> HashMap<KeyBind, MenuA
 /// Every key the window answers: the key map, and the keys handled outside it.
 pub fn shortcuts() -> Vec<Section<Group>> {
     let mut sections = cosmic_keylabel::sections(&keybinds(), describe);
+    if let Some(s) = sections.iter_mut().find(|s| s.group == Group::Snippets) {
+        s.rows.push(Row {
+            label: fl!("shortcuts-change-insert"),
+            keys: vec!["Alt+Enter".to_string()],
+        });
+    }
     let outside = [
         (fl!("shortcuts-rows"), "↑, ↓, Home, End"),
         (fl!("shortcuts-tab"), "Tab, Shift+Tab"),

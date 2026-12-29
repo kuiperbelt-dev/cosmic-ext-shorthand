@@ -30,6 +30,9 @@ let go.
 - X11 programs have no text field here. In X11 terminals, a snippet with a character that the keyboard layout lacks stays
   an abbreviation. So does one with an emoji in VS Code, unless it runs with a Wayland text field.
 - An abbreviation cannot end with a letter made with an accent key.
+- Backspace as the very next key after an expansion brings the abbreviation back. Not after Enter, after the mouse was
+  used, after ten seconds, or where the text in front of the cursor is no longer the one put in. By key presses, not for
+  texts of more than 300 characters.
 - The service lets go of the keyboard while the mouse is used, because COSMIC opens no menu otherwise. An abbreviation
   started within about a tenth of a second after that stays as it is.
 

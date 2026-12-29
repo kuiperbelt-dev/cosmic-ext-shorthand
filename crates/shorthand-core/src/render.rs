@@ -4,14 +4,14 @@ use std::collections::BTreeMap;
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::{Dates, Library, Piece, Snippet};
+use crate::{Blank, Dates, Field, Library, Piece, Snippet};
 
 /// What was written in the blanks and chosen, by name.
 pub type Answers = BTreeMap<String, String>;
 
 /// The text to put in, and how many times to press Left afterward to bring the cursor to its place. Without a
-/// clipboard text the clipboard's place stays empty, as does a blank without an answer; a choice without one is the
-/// first of its words.
+/// clipboard text the clipboard's place stays empty. A blank without an answer gets its default, a choice the first
+/// of its words; an empty answer stays empty.
 pub fn render(
     library: &Library,
     snippet: &Snippet,
@@ -25,7 +25,7 @@ pub fn render(
     let answer = |name: &str| {
         answers.get(name).map(String::as_str).unwrap_or_else(|| {
             let field = fields.iter().find(|f| f.name == name);
-            field.and_then(|f| f.of.first()).map_or("", String::as_str)
+            field.map_or("", Field::initial)
         })
     };
     for piece in library.pieces(snippet) {
@@ -35,7 +35,9 @@ pub fn render(
             Piece::Time => out.push_str(&dates.time()),
             Piece::Clipboard => out.push_str(&clipboard.unwrap_or_default().replace("\r\n", "\n")),
             Piece::Cursor => cursor = cursor.or(Some(out.len())),
-            Piece::Blank(name) | Piece::Choice { name, .. } => out.push_str(answer(name)),
+            Piece::Blank(Blank { name, .. }) | Piece::Choice { name, .. } => {
+                out.push_str(answer(name))
+            }
             Piece::Snippet(_) | Piece::Other(_) => {}
         }
     }
@@ -77,7 +79,7 @@ pub fn preview(library: &Library, snippet: &Snippet, dates: &Dates) -> Vec<Shown
                 out.push(Shown::Clipboard);
                 continue;
             }
-            Piece::Blank(name) | Piece::Choice { name, .. } => {
+            Piece::Blank(Blank { name, .. }) | Piece::Choice { name, .. } => {
                 out.push(Shown::Field(name.clone()));
                 continue;
             }
@@ -241,6 +243,34 @@ mod tests {
         assert_eq!(names, ["Name", "Answer"]);
         let filled = Answers::from([("Name".to_string(), "Jo".to_string())]);
         assert_eq!(render(&l, &s, &dates(), None, &filled).0, "Jo: yes, Jo");
+    }
+
+    #[test]
+    fn a_default_stands_in_for_a_missing_answer_but_not_for_an_emptied_one() {
+        let l = Library::default();
+        let blank = |default: &str, lines| {
+            Piece::Blank(Blank {
+                name: "Name".into(),
+                default: default.into(),
+                lines,
+            })
+        };
+        let s = snippet(vec![
+            blank("", false),
+            text(", "),
+            blank("Jo", false),
+            text(", "),
+            blank("Sam", true),
+        ]);
+        let fields = l.fields(&s);
+        assert_eq!(fields.len(), 1);
+        assert!(fields[0].lines);
+        assert_eq!(
+            render(&l, &s, &dates(), None, &Answers::new()).0,
+            "Jo, Jo, Jo"
+        );
+        let emptied = Answers::from([("Name".to_string(), String::new())]);
+        assert_eq!(render(&l, &s, &dates(), None, &emptied).0, ", , ");
     }
 
     #[test]

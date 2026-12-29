@@ -14,14 +14,21 @@ use unicode_segmentation::UnicodeSegmentation;
 
 /// How long the field gets to report the letters before the last one. After that they are removed with Backspace.
 const REPORT: Duration = Duration::from_millis(80);
-/// Between the Backspaces and the text.
+/// Between the Backspaces and the text, and how much longer for each one beyond the first few: text that comes earlier
+/// goes in before the last of them.
 const ERASE: Duration = Duration::from_millis(30);
+const ERASE_EACH: Duration = Duration::from_millis(4);
+/// The same in a field that reports its text, which it works out anew each time.
+const ERASE_REPORTED: Duration = Duration::from_millis(8);
+const ERASE_FEW: usize = 8;
 /// How long the field gets to say that the text is in.
 const TAKE: Duration = Duration::from_millis(60);
 /// How long the app gets to make a text.
 const ANSWER: Duration = Duration::from_millis(1000);
 /// Letters this far apart belong to no abbreviation: the user may have clicked elsewhere, which nobody tells.
 const PAUSE: Duration = Duration::from_secs(10);
+/// An undo by key presses takes out no longer a text than this.
+const MOST_ERASED: usize = 300;
 
 /// What a key press adds to the text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,11 +68,13 @@ pub enum Act {
     Mods([u32; 4]),
     /// Presses Backspace this often.
     Erase(usize),
-    /// Has the field delete this many bytes before the cursor, together with the `Put` that follows.
-    Cut(usize),
+    /// Has the field delete this many bytes before and after the cursor, together with the `Put` that follows.
+    Cut(usize, usize),
     Put(String),
     /// Presses Left this often.
     Left(u32),
+    /// Presses Right this often.
+    Right(u32),
     /// Asks the app of snippet `of` for its text. `ending`: what was typed after the abbreviation, for one that
     /// waits for the end of the word.
     Want {
@@ -108,6 +117,10 @@ pub struct Field {
     pub secret: bool,
     /// The end of the text before the cursor, if the field reports it.
     pub before: Option<String>,
+    /// How many bytes before the cursor it reports. Some report no more than the paragraph.
+    pub reported: usize,
+    /// Some of its text is selected.
+    pub selection: bool,
     pub lines: Lines,
     pub takes: Takes,
 }
@@ -127,15 +140,49 @@ impl Field {
 
 #[derive(Debug)]
 struct Match {
-    of: usize,
+    /// The snippet. None: an expansion is being taken back.
+    of: Option<usize>,
     window: u32,
-    /// The letters to remove.
+    /// The letters to remove, in front of the cursor and behind it.
     sofar: String,
+    after: String,
     /// The key that is held back, and whether it goes in after the text.
     key: Input,
     goes_on: bool,
     text: Option<(String, u32)>,
     request: u64,
+    /// The field did not report the letters typed, and they went by Backspaces.
+    by_keys: bool,
+    /// What it reported when the text went in, or when an expansion began to be taken back.
+    old: Option<String>,
+    /// How long the program gets for the Backspaces.
+    erasing: Duration,
+}
+
+/// The last expansion, as long as a Backspace takes it back.
+#[derive(Debug)]
+struct Undo {
+    window: u32,
+    /// The abbreviation and what ended it.
+    typed: String,
+    /// What the expansion put in front of the cursor, and behind it.
+    before: String,
+    after: String,
+    /// The expansion went by Backspaces, and the field has not reported its text. Chromium does not: what it reports
+    /// says nothing about the text in front of the cursor.
+    by_keys: bool,
+    /// What the field reported when the text went in, until it reports that text. Firefox is a step behind, and goes
+    /// on with the old report until the next key.
+    old: Option<String>,
+    until: Instant,
+}
+
+/// What a key press calls for.
+enum Hit {
+    /// An abbreviation is complete: its snippet, the letters that are in the field, and whether the key itself goes in
+    /// after the text.
+    Abbreviation(usize, String, bool),
+    Undo(Undo),
 }
 
 #[derive(Debug)]
@@ -164,6 +211,10 @@ pub struct Engine {
     mods: [u32; 4],
     /// Keys whose press was held back for good. Nobody shall hear of their release.
     swallowed: Vec<u32>,
+    undo: Option<Undo>,
+    /// The Backspace that took an expansion back, while it is down: its code, and the time by the keyboard's clock and
+    /// ours at which the program gets to know of it, to repeat it.
+    held: Option<(u32, u32, Instant)>,
     requests: u64,
     acts: Vec<Act>,
 }
@@ -183,6 +234,8 @@ impl Engine {
             field: Field::default(),
             mods: [0; 4],
             swallowed: Vec::new(),
+            undo: None,
+            held: None,
             requests: 0,
             acts: Vec::new(),
         }
@@ -220,8 +273,9 @@ impl Engine {
     }
 
     pub fn set_quiet(&mut self, on: bool) {
-        self.quiet = on;
-        self.forget();
+        if std::mem::replace(&mut self.quiet, on) != on {
+            self.forget();
+        }
     }
 
     /// As much of the end of a text as an abbreviation can be long, and at least one character.
@@ -250,9 +304,12 @@ impl Engine {
         }
     }
 
-    /// The letters typed so far no longer count: another window, or text that an app put in.
+    /// The letters typed so far no longer count, and neither does the last expansion: another window, the mouse, or
+    /// text that an app put in.
     pub fn forget(&mut self) {
         self.typed.clear();
+        self.undo = None;
+        self.held = None;
     }
 
     /// Whether an abbreviation typed here would turn into its text.
@@ -267,10 +324,13 @@ impl Engine {
     /// When `tick` has to be called next.
     pub fn deadline(&self) -> Option<Instant> {
         match &self.step {
-            Step::Idle => None,
+            Step::Idle => {
+                let held = self.held.map(|(_, _, at)| at);
+                self.undo.iter().map(|u| u.until).chain(held).min()
+            }
             Step::Found(m) if m.text.is_none() => Some(self.since + ANSWER),
             Step::Found(_) => Some(self.since + REPORT),
-            Step::Erased(_) => Some(self.since + ERASE),
+            Step::Erased(m) => Some(self.since + m.erasing),
             Step::Sent(_) => Some(self.since + TAKE),
         }
     }
@@ -286,6 +346,12 @@ impl Engine {
             self.forget();
         }
         self.field = field;
+        if let Some(mut u) = self.undo.take() {
+            if self.reports(&u.before) {
+                (u.by_keys, u.old) = (false, None);
+            }
+            self.undo = Some(u);
+        }
         if let Step::Sent(_) = self.step {
             self.finish(now);
         } else {
@@ -312,7 +378,13 @@ impl Engine {
     pub fn tick(&mut self, now: Instant) {
         let waited = now.saturating_duration_since(self.since);
         match std::mem::replace(&mut self.step, Step::Idle) {
-            Step::Idle => {}
+            Step::Idle => {
+                self.undo.take_if(|u| now >= u.until);
+                if let Some((code, time, _)) = self.held.take_if(|(_, _, at)| now >= *at) {
+                    self.swallowed.retain(|c| *c != code);
+                    self.acts.push(Act::Key { time, code, down: true });
+                }
+            }
             Step::Found(m) => {
                 let gone = !self.is_in(&m);
                 let garbled = m.text.as_ref().is_some_and(|(t, _)| !self.field.takes(t));
@@ -324,21 +396,19 @@ impl Engine {
                 let reported = self.field.before.as_ref();
                 if m.text.is_none() {
                     self.step = Step::Found(m);
-                } else if reported.is_some_and(|b| b.ends_with(&m.sofar)) {
-                    self.acts.push(Act::Mods([0, 0, self.mods[2], self.mods[3]]));
-                    self.acts.push(Act::Cut(m.sofar.len()));
-                    self.put(m, true, now);
+                } else if reported.is_some_and(|b| match m.of {
+                    Some(_) => b.ends_with(&m.sofar),
+                    None => m.old.as_ref() != Some(b) && is_end(b, &m.sofar) && self.field.reported >= m.sofar.len(),
+                }) {
+                    self.cut(m, now);
                 } else if reported.is_none() || waited >= REPORT {
-                    self.acts.push(Act::Mods([0, 0, self.mods[2], self.mods[3]]));
-                    self.acts.push(Act::Erase(m.sofar.chars().count()));
-                    self.since = now;
-                    self.step = Step::Erased(m);
+                    self.erase(m, now);
                 } else {
                     self.step = Step::Found(m);
                 }
             }
             Step::Erased(m) => {
-                if waited < ERASE {
+                if waited < m.erasing {
                     self.step = Step::Erased(m);
                 } else {
                     self.put(m, false, now);
@@ -362,7 +432,11 @@ impl Engine {
         if let Some((text, back)) = &mut m.text {
             (*text, *back) = self.fitted(text, *back, seen);
             self.acts.push(Act::Put(text.clone()));
-            self.acts.push(Act::Used(m.of));
+            if let Some(of) = m.of {
+                self.acts.push(Act::Used(of));
+                m.by_keys = !seen;
+                m.old = self.field.before.clone();
+            }
         }
         self.since = now;
         self.step = Step::Sent(m);
@@ -379,6 +453,7 @@ impl Engine {
         let back = m.text.as_ref().map_or(0, |(_, back)| *back);
         let back = if self.is_in(&m) { back } else { 0 };
         self.typed.clear();
+        let undo = self.undo_of(&m, now);
         // With an empty text the app puts the ending in itself, after a text that comes later. Enter is left out then,
         // so nothing is sent before the person has seen the text.
         let later = m.text.as_ref().is_some_and(|(t, _)| t.is_empty());
@@ -402,7 +477,131 @@ impl Engine {
                 self.swallowed.push(code);
             }
         }
+        self.undo = undo;
         self.pump(now);
+    }
+
+    /// How to take back the expansion that is done. None where it cannot be: nothing went in, or Enter ended the word
+    /// and may have sent the text.
+    fn undo_of(&self, m: &Match, now: Instant) -> Option<Undo> {
+        let (of, (text, back)) = (m.of?, m.text.as_ref()?);
+        let ending = match &m.key {
+            Input::Key { said: Said::Enter, .. } => return None,
+            Input::Key {
+                said: Said::Text(t), ..
+            } if m.goes_on => t.as_str(),
+            _ => "",
+        };
+        if text.is_empty() || !self.is_in(m) {
+            return None;
+        }
+        let (before, after) = text.split_at(cursor_at(text, *back));
+        let (mut before, mut after) = (before.to_string(), after.to_string());
+        // The ending went in at the end of the text.
+        if *back > 0 {
+            after.push_str(ending);
+        } else {
+            before.push_str(ending);
+        }
+        Some(Undo {
+            window: m.window,
+            typed: format!("{}{ending}", self.snippets[of].abbreviation),
+            before,
+            after,
+            by_keys: m.by_keys && !self.reports(text),
+            old: m.old.clone().filter(|_| !self.reports(text)),
+            until: now + PAUSE,
+        })
+    }
+
+    /// Whether the field says that this text is in front of the cursor.
+    fn reports(&self, text: &str) -> bool {
+        self.field.before.as_deref().is_some_and(|b| is_end(b, text))
+    }
+
+    /// Takes the expansion out and puts the abbreviation back, on the steps that an expansion takes. False: the text in
+    /// front of the cursor may not be the one that was put in, or it is too long to erase.
+    fn take_back(&mut self, u: Undo, key: Input, now: Instant) -> bool {
+        if u.window != self.field.window || self.field.selection {
+            return false;
+        }
+        let erase = u.after.graphemes(true).count() + u.before.graphemes(true).count();
+        // Whether the field knows what is in it. None: it does not say.
+        let knows = match self.field.before.as_deref() {
+            Some(b) if is_end(b, &u.before) => Some(self.field.reported >= u.before.len()),
+            // Some fields turn a space at the end into one that does not break.
+            Some(b) if u.by_keys || u.old.as_deref() == Some(b) || is_end(&b.replace('\u{a0}', " "), &u.before) => {
+                Some(false)
+            }
+            Some(_) => return false,
+            None => None,
+        };
+        if knows != Some(true) && erase > MOST_ERASED {
+            return false;
+        }
+        if let Input::Key { time, code, .. } = key {
+            let delay = Duration::from_millis(self.repeat.into());
+            self.held = Some((code, time.wrapping_add(self.repeat), now + delay));
+        }
+        let mut m = Match {
+            of: None,
+            window: u.window,
+            sofar: u.before,
+            after: u.after,
+            key,
+            goes_on: false,
+            text: Some((u.typed, 0)),
+            request: 0,
+            by_keys: false,
+            old: None,
+            erasing: ERASE,
+        };
+        self.acts.push(Act::Mods([0, 0, self.mods[2], self.mods[3]]));
+        self.since = now;
+        let last = m.sofar.grapheme_indices(true).next_back().map(|(at, _)| at);
+        match (knows, last) {
+            (Some(true), _) => self.cut(m, now),
+            // It reports what it holds after the next key, and can delete only what it reported.
+            (Some(false), Some(at)) if at > 0 => {
+                m.sofar.truncate(at);
+                m.old = self.field.before.clone();
+                self.acts.push(Act::Erase(1));
+                self.step = Step::Found(m);
+            }
+            _ => self.erase(m, now),
+        }
+        true
+    }
+
+    /// Has the field delete the letters that are to go, and puts the text in.
+    fn cut(&mut self, m: Match, now: Instant) {
+        self.acts.push(Act::Mods([0, 0, self.mods[2], self.mods[3]]));
+        self.acts.push(Act::Cut(m.sofar.len(), m.after.len()));
+        self.put(m, true, now);
+    }
+
+    /// Deletes them by key presses.
+    fn erase(&mut self, mut m: Match, now: Instant) {
+        let right = m.after.graphemes(true).count();
+        // An abbreviation's letters went in one by one.
+        let left = match m.of {
+            Some(_) => m.sofar.chars().count(),
+            None => m.sofar.graphemes(true).count(),
+        };
+        let pressed = right + left;
+        let each = if self.field.before.is_some() {
+            ERASE_REPORTED
+        } else {
+            ERASE_EACH
+        };
+        m.erasing = ERASE + each * pressed.saturating_sub(ERASE_FEW) as u32;
+        self.acts.push(Act::Mods([0, 0, self.mods[2], self.mods[3]]));
+        if right > 0 {
+            self.acts.push(Act::Right(right as u32));
+        }
+        self.acts.push(Act::Erase(pressed));
+        self.since = now;
+        self.step = Step::Erased(m);
     }
 
     /// Leaves an abbreviation as it is: the key that was held back goes in.
@@ -446,11 +645,19 @@ impl Engine {
             {
                 self.swallowed.remove(at);
                 if !down {
+                    // The program never heard of this key, so it did not repeat it.
+                    self.down.take_if(|(c, _)| *c == code);
+                    self.held.take_if(|(c, _, _)| *c == code);
                     continue;
                 }
             }
             match self.found(&i, now) {
-                Some((of, sofar, goes_on)) => {
+                Some(Hit::Undo(u)) => {
+                    if !self.take_back(u, i.clone(), now) {
+                        self.pass(i);
+                    }
+                }
+                Some(Hit::Abbreviation(of, sofar, goes_on)) => {
                     self.requests += 1;
                     let s = &self.snippets[of];
                     let text = s.text.clone().map(|t| (t, s.back));
@@ -469,13 +676,17 @@ impl Engine {
                     }
                     self.since = now;
                     self.step = Step::Found(Match {
-                        of,
+                        of: Some(of),
                         window: self.field.window,
                         sofar,
+                        after: String::new(),
                         key: i,
                         goes_on,
                         text,
                         request: self.requests,
+                        by_keys: false,
+                        old: None,
+                        erasing: ERASE,
                     });
                     self.tick(now);
                 }
@@ -484,9 +695,8 @@ impl Engine {
         }
     }
 
-    /// Notes a key. The abbreviation it completes, if it does: its snippet, the letters that are in the field, and
-    /// whether the key itself goes in after the text.
-    fn found(&mut self, i: &Input, now: Instant) -> Option<(usize, String, bool)> {
+    /// Notes a key, and says what it calls for.
+    fn found(&mut self, i: &Input, now: Instant) -> Option<Hit> {
         let Input::Key { time, code, down, said } = i else {
             return None;
         };
@@ -513,6 +723,14 @@ impl Engine {
             self.forget();
         }
         let can = !self.quiet && self.field.is_open();
+        // Any other key than the Backspace right after an expansion ends the chance to take it back.
+        let undo = match said {
+            Said::Nothing => None,
+            _ => {
+                self.held = None;
+                self.undo.take()
+            }
+        };
         let text = match said {
             Said::Text(t) if can => t.as_str(),
             // As a line break it ends a word, and no abbreviation holds one.
@@ -524,7 +742,7 @@ impl Engine {
             Said::Nothing => return None,
             Said::Backspace => {
                 self.typed.pop();
-                return None;
+                return undo.filter(|u| can && now < u.until).map(Hit::Undo);
             }
             _ => {
                 self.forget();
@@ -553,7 +771,7 @@ impl Engine {
                 let more = s.abbreviation.len().saturating_sub(text.len());
                 s.abbreviation.get(..more)?.to_string()
             };
-            return Some((of, sofar, goes_on));
+            return Some(Hit::Abbreviation(of, sofar, goes_on));
         }
         if *said == Said::Enter {
             self.forget();
@@ -576,11 +794,21 @@ impl Engine {
 /// The text without line breaks and other characters that a terminal acts on. `back`: the steps from its end to the
 /// place of the cursor, which are fewer afterward.
 pub fn one_line(text: &str, back: u32) -> (String, u32) {
-    let after = text.grapheme_indices(true).rev().take(back as usize).last();
-    let before = joined(&text[..after.map_or(text.len(), |(at, _)| at)]);
+    let before = joined(&text[..cursor_at(text, back)]);
     let all = joined(text);
     let back = all[before.len()..].graphemes(true).count() as u32;
     (all, back)
+}
+
+/// Where the cursor is that many steps from the end of a text, in bytes.
+fn cursor_at(text: &str, back: u32) -> usize {
+    let after = text.grapheme_indices(true).rev().take(back as usize).last();
+    after.map_or(text.len(), |(at, _)| at)
+}
+
+/// Whether a report ends with this text. A field may report no more than the end of a long one.
+fn is_end(reported: &str, text: &str) -> bool {
+    reported.ends_with(text) || !reported.is_empty() && text.ends_with(reported)
 }
 
 fn joined(text: &str) -> String {
@@ -653,7 +881,11 @@ mod tests {
                 active: true,
                 keys: false,
                 secret: false,
-                before: self.reports.then(|| self.text.clone()),
+                before: self
+                    .reports
+                    .then(|| self.text[..self.text.len() - self.back].to_string()),
+                reported: self.text.len() - self.back,
+                selection: false,
                 lines: Lines::Yes,
                 takes: Takes::All,
             }
@@ -677,9 +909,14 @@ mod tests {
                     Act::Erase(n) => (0..n).for_each(|_| {
                         self.text.pop();
                     }),
-                    Act::Cut(n) => self.text.truncate(self.text.len() - n),
+                    Act::Cut(before, after) => {
+                        let at = self.text.len() - self.back;
+                        self.text.replace_range(at - before..at + after, "");
+                        self.back -= after;
+                    }
                     Act::Put(t) => self.text.push_str(&t),
                     Act::Left(n) => self.back += n as usize,
+                    Act::Right(n) => self.back -= n as usize,
                     _ => {}
                 }
             }
@@ -745,7 +982,7 @@ mod tests {
         for c in ";adr".chars() {
             d.key(c, Said::Text(c.into()));
         }
-        assert!(!d.acts.iter().any(|a| matches!(a, Act::Erase(_) | Act::Cut(_))));
+        assert!(!d.acts.iter().any(|a| matches!(a, Act::Erase(_) | Act::Cut(..))));
         d.wait(200);
         assert_eq!(d.text, "42 Example Street");
         assert!(d.acts.contains(&Act::Erase(3)));
@@ -1147,6 +1384,112 @@ mod tests {
             }
             d.wait(200);
             assert_eq!(d.text, text);
+        }
+    }
+
+    fn backspace(d: &mut Desk) {
+        // The field has reported all that is in it.
+        d.report();
+        d.key('\u{8}', Said::Backspace);
+        d.wait(100);
+        d.report();
+        d.wait(100);
+    }
+
+    fn after_word(abbreviation: &str, text: &str) -> Snippet {
+        Snippet {
+            abbreviation: abbreviation.into(),
+            text: Some(text.into()),
+            when: When::AfterWord,
+            ..Snippet::default()
+        }
+    }
+
+    #[test]
+    fn backspace_right_after_an_expansion_brings_the_abbreviation_back() {
+        for reports in [true, false] {
+            let mut d = Desk::new(reports, &[(";a", "42 Example Street")]);
+            d.types("to ;a", 70);
+            d.wait(200);
+            assert_eq!(d.text, "to 42 Example Street");
+            backspace(&mut d);
+            assert_eq!(d.text, "to ;a", "reports {reports}");
+            backspace(&mut d);
+            assert_eq!(d.text, "to ;", "the next one is ordinary");
+
+            let mut d = Desk::new(reports, &[]);
+            d.e.set_snippets(vec![after_word("omw", "on my way")]);
+            d.types("omw ", 70);
+            d.wait(200);
+            backspace(&mut d);
+            assert_eq!(d.text, "omw ", "reports {reports}");
+            d.types(". omw ", 70);
+            d.wait(200);
+            assert_eq!(d.text, "omw . on my way ", "typed anew it expands");
+        }
+    }
+
+    #[test]
+    fn a_field_that_does_not_report_the_text_gives_the_abbreviation_back() {
+        // Chromium: no letters, and then the text without the abbreviation. Firefox: the letters, and nothing new.
+        for (reports, after) in [(false, "to "), (true, "to ;")] {
+            let mut d = Desk::new(reports, &[(";a", "Street")]);
+            d.types("to ;", 70);
+            d.report();
+            d.key('a', Said::Text("a".into()));
+            let field = Field {
+                before: Some(after.into()),
+                ..d.field()
+            };
+            d.wait(90);
+            d.e.set_field(field, d.now);
+            d.wait(200);
+            assert_eq!(d.text, "to Street");
+            d.key('\u{8}', Said::Backspace);
+            d.wait(200);
+            assert_eq!(d.text, "to ;a", "reports {reports}");
+        }
+    }
+
+    #[test]
+    fn the_abbreviation_that_came_back_stays() {
+        let mut d = Desk::new(false, &[]);
+        d.e.set_snippets(vec![after_word("omw", "on my way")]);
+        d.types("omw.", 70);
+        d.wait(200);
+        d.key('\u{8}', Said::Backspace);
+        // Typed while the abbreviation is on its way back.
+        d.key(' ', Said::Text(" ".into()));
+        d.wait(200);
+        d.key('\n', Said::Enter);
+        d.wait(200);
+        assert_eq!(d.text, "omw. \n");
+        assert_eq!(d.pressed(), d.released());
+    }
+
+    #[test]
+    fn after_another_key_backspace_is_ordinary() {
+        let mut d = Desk::new(false, &[(";a", "Street")]);
+        d.types(";ax", 70);
+        d.wait(200);
+        backspace(&mut d);
+        backspace(&mut d);
+        assert_eq!(d.text, "Stree");
+    }
+
+    #[test]
+    fn backspace_takes_the_text_on_both_sides_of_the_cursor() {
+        for reports in [true, false] {
+            let mut d = Desk::new(reports, &[]);
+            d.e.set_snippets(vec![Snippet {
+                back: 1,
+                ..after_word("fn", "f()")
+            }]);
+            d.types("x fn ", 70);
+            d.wait(200);
+            assert_eq!((d.text.as_str(), d.back), ("x f() ", 2));
+            backspace(&mut d);
+            assert_eq!((d.text.as_str(), d.back), ("x fn ", 0), "reports {reports}");
         }
     }
 

@@ -77,6 +77,8 @@ snippet-title = Another snippet
 no-other-snippets = There is no other snippet to insert
 blank-title = Blank to fill in
 blank-name = Name of the blank
+blank-default = Filled in with (optional)
+blank-lines = Several lines
 choice-title = Choice
 choice-lines = One choice on each line
 automatic = Automatic
@@ -122,12 +124,43 @@ toast-group-deleted = Group deleted
 toast-moved = Moved to { $group }
 toast-ungrouped = Taken out of the group
 
+## Import and export
+import-title = Import
+export-title = Export
+export-name = Shorthand snippets
+toast-exported = Snippets exported
+toast-export-failed = The file could not be saved
+toast-imported =
+    { $count ->
+        [one] 1 snippet imported
+       *[other] { $count } snippets imported
+    }
+toast-imported-some =
+    { $count ->
+        [one] 1 snippet imported
+       *[other] { $count } snippets imported
+    }, { $here ->
+        [one] 1 was already here
+       *[other] { $here } were already here
+    }
+toast-already-here =
+    { $count ->
+        [one] This snippet is already here
+       *[other] These snippets are already here
+    }
+toast-import-other = This is not a file of Shorthand snippets
+toast-import-newer = This file is from a newer Shorthand
+toast-import-unreadable = The file could not be read
+
 ## Menus
 menu-file = File
 menu-edit = Edit
 menu-view = View
 menu-new = New snippet
 menu-new-group = New group…
+menu-import = Import…
+menu-export = Export…
+menu-export-group = Export group…
 menu-quit = Quit
 menu-undo = Undo
 menu-redo = Redo
@@ -154,6 +187,7 @@ shortcuts-window = Window
 shortcuts-rows = Choose a snippet
 shortcuts-tab = Next or previous control
 shortcuts-escape = Close or clear
+shortcuts-change-insert = Change the insert at the cursor
 about-comments = Short abbreviations that turn into your text. While a snippet is on, every key you press is checked, even with the window closed. Nothing you type is saved.
 repository = Source code
 send-feedback = Send feedback

@@ -1,6 +1,8 @@
 //! The form that asks for a snippet's blanks and choices before its text goes in. What is written here is kept only
 //! until the text is made.
 
+use cosmic::iced::keyboard::{Key, key::Named};
+use cosmic::iced::widget::text_editor::{self, Action, Binding, Content, KeyPress};
 use cosmic::iced::widget::{operation, rich_text, scrollable, span};
 use cosmic::iced::{Alignment, Background, Border, Length};
 use cosmic::widget::{self, button, column, container, row, text};
@@ -10,7 +12,7 @@ use shorthand_core::{Dates, Field, Library, Snippet};
 
 use crate::editor::title;
 use crate::fl;
-use crate::view::one;
+use crate::view::{box_style, one};
 
 /// The height the fields and the preview may take before they scroll.
 const MOST_HEIGHT: f32 = 480.0;
@@ -21,10 +23,18 @@ const AROUND_FIELDS: f32 = 168.0;
 pub const SCROLL: &str = "shorthand-popup-scroll";
 /// About what one field takes, to scroll to the one that gets the keyboard.
 const FIELD_HEIGHT: f32 = 66.0;
+/// The box of a blank that takes several lines: four of them.
+const BOX_HEIGHT: f32 = 90.0;
+/// What a one-line box takes of `FIELD_HEIGHT`.
+const LINE_HEIGHT: f32 = 32.0;
 
 #[derive(Clone, Debug)]
 pub enum Msg {
     Written(usize, String),
+    /// Something done in a box of several lines.
+    Edited(usize, Action),
+    /// A one-line box was clicked.
+    Entered(usize),
     Picked(usize, usize),
     Insert,
     Cancel,
@@ -38,6 +48,10 @@ pub struct Form {
     at: usize,
     ids: Vec<widget::Id>,
     scroll: widget::Id,
+    /// The boxes of the blanks that take several lines.
+    boxes: Vec<Option<Content>>,
+    /// The fields that have not had the keyboard yet. The first time, a default is selected.
+    fresh: Vec<bool>,
 }
 
 impl Form {
@@ -49,13 +63,19 @@ impl Form {
         }
         let answers = fields
             .iter()
-            .filter_map(|f| Some((f.name.clone(), f.of.first()?.clone())))
+            .filter(|f| !f.initial().is_empty())
+            .map(|f| (f.name.clone(), f.initial().to_string()))
             .collect();
         Some(Form {
             snippet: snippet.clone(),
             at: fields.iter().position(|f| f.of.is_empty()).unwrap_or(0),
             ids: (0..fields.len()).map(|_| widget::Id::unique()).collect(),
             scroll: widget::Id::new(SCROLL),
+            boxes: fields
+                .iter()
+                .map(|f| f.lines.then(|| Content::with_text(&f.default)))
+                .collect(),
+            fresh: vec![true; fields.len()],
             fields,
             answers,
         })
@@ -64,7 +84,7 @@ impl Form {
     pub fn update(&mut self, message: &Msg) {
         match message {
             Msg::Written(at, words) => {
-                self.at = *at;
+                self.entered(*at);
                 self.answers
                     .insert(self.fields[*at].name.clone(), words.clone());
             }
@@ -74,28 +94,73 @@ impl Form {
                 self.answers
                     .insert(field.name.clone(), field.of[*word].clone());
             }
+            Msg::Edited(at, action) => {
+                // A box also reports that it lets go of the keyboard, and the wheel turned over it. Neither moves
+                // the keyboard there.
+                let let_go = matches!(action, Action::ClearSelection);
+                if !let_go && !matches!(action, Action::Scroll { .. }) {
+                    self.entered(*at);
+                }
+                // The report can come after the keyboard is back, with the default selected.
+                if let Some(content) = &mut self.boxes[*at]
+                    && !(let_go && *at == self.at)
+                {
+                    content.perform(action.clone());
+                    if action.is_edit() {
+                        let text = content.text().replace("\r\n", "\n");
+                        self.answers.insert(self.fields[*at].name.clone(), text);
+                    }
+                }
+            }
+            Msg::Entered(at) => self.entered(*at),
             Msg::Insert | Msg::Cancel => {}
         }
     }
 
-    /// Gives the keyboard to the current field. A row of choices has no text to focus, so every box lets go.
-    pub fn focus<M: 'static + Send>(&self) -> cosmic::iced::Task<M> {
-        let to = if self.fields[self.at].of.is_empty() {
-            self.ids[self.at].clone()
+    /// The user put the keyboard into this field.
+    fn entered(&mut self, at: usize) {
+        self.at = at;
+        self.fresh[at] = false;
+    }
+
+    /// Whether Enter makes a new line where the keyboard is.
+    pub fn in_box(&self) -> bool {
+        self.fields[self.at].lines
+    }
+
+    /// Gives the keyboard to the current field, and scrolls to it. A row of choices has no text to focus, so every
+    /// box lets go. `screen`: the height of the screen, where it is known.
+    pub fn focus<M: 'static + Send>(&mut self, screen: Option<f32>) -> cosmic::iced::Task<M> {
+        let at = self.at;
+        let field = &self.fields[at];
+        let to = if field.of.is_empty() {
+            self.ids[at].clone()
         } else {
             widget::Id::unique()
         };
-        let y = (self.at as f32 - 2.0).max(0.0) * FIELD_HEIGHT;
-        cosmic::iced::Task::batch([
-            operation::focus(to),
-            operation::scroll_to(
-                self.scroll.clone(),
-                scrollable::AbsoluteOffset {
-                    x: None,
-                    y: Some(y),
-                },
-            ),
-        ])
+        let mut tasks = vec![operation::focus(to)];
+        if std::mem::replace(&mut self.fresh[at], false) && !field.default.is_empty() {
+            match &mut self.boxes[at] {
+                Some(content) => content.perform(Action::SelectAll),
+                None if field.of.is_empty() => {
+                    tasks.push(widget::text_input::select_all(self.ids[at].clone()));
+                }
+                None => {}
+            }
+        }
+        // Two fields above stay in sight, unless that would hide the lower end of this one.
+        let top = |n: usize| -> f32 { self.fields[..n].iter().map(height).sum() };
+        let y = top(at.saturating_sub(2))
+            .max(top(at + 1) - most(screen))
+            .min(top(at));
+        tasks.push(operation::scroll_to(
+            self.scroll.clone(),
+            scrollable::AbsoluteOffset {
+                x: None,
+                y: Some(y),
+            },
+        ));
+        cosmic::iced::Task::batch(tasks)
     }
 
     /// To the next field, or the one before.
@@ -120,10 +185,21 @@ impl Form {
 
     fn field<'a>(&'a self, at: usize, field: &'a Field) -> Element<'a, Msg> {
         let answer = self.answers.get(&field.name).map_or("", String::as_str);
-        let control: Element<'a, Msg> = if field.of.is_empty() {
+        let control: Element<'a, Msg> = if let Some(content) = &self.boxes[at] {
+            text_editor::TextEditor::new(content)
+                .id(self.ids[at].clone())
+                .on_action(move |a| Msg::Edited(at, a))
+                .key_binding(box_keys)
+                .size(14)
+                .padding([8, 12])
+                .height(Length::Fixed(BOX_HEIGHT))
+                .style(box_style)
+                .into()
+        } else if field.of.is_empty() {
             widget::text_input("", answer)
                 .id(self.ids[at].clone())
                 .on_input(move |t| Msg::Written(at, t))
+                .on_focus(Msg::Entered(at))
                 .into()
         } else {
             let words = field.of.iter().enumerate().map(|(i, word)| {
@@ -198,10 +274,6 @@ impl Form {
         dates: &Dates,
         screen: Option<f32>,
     ) -> Element<'a, Msg> {
-        // The popup begins a fifth of the way down.
-        let most = screen.map_or(MOST_HEIGHT, |h| {
-            (h * 0.8 - AROUND_FIELDS).clamp(FIELD_HEIGHT, MOST_HEIGHT)
-        });
         let mut fields = column::with_capacity(self.fields.len() + 1).spacing(12);
         for (at, field) in self.fields.iter().enumerate() {
             fields = fields.push(self.field(at, field));
@@ -212,26 +284,67 @@ impl Form {
                 .push(text::caption(fl!("preview")))
                 .push(self.preview(library, dates)),
         );
-        let buttons = row::with_capacity(3)
+        let hint = self
+            .boxes
+            .iter()
+            .any(Option::is_some)
+            .then(|| key_hint("Ctrl+Enter", fl!("key-insert")));
+        let buttons = row::with_capacity(4)
             .spacing(8)
             .align_y(Alignment::Center)
+            .push_maybe(hint)
             .push(widget::space::horizontal().width(Length::Fill))
             .push(button::standard(fl!("cancel")).on_press(Msg::Cancel))
             .push(button::suggested(fl!("insert")).on_press(Msg::Insert));
-        // The scroll bar has the margin at the right to itself.
-        let margin = [0, 16, 0, 0];
+        // Inside the scrolling area, which cuts off what stands out of it: the outline of a field, and the scroll bar at the
+        // right.
+        let margin = [0, 16];
         let title = one(text::title3(title(library, &self.snippet, dates))).width(Length::Fill);
         column::with_capacity(3)
             .spacing(20)
-            .padding([16, 0, 16, 16])
+            .padding([16, 0])
             .push(container(title).padding(margin))
             .push(
                 container(
                     widget::scrollable(container(fields).padding(margin)).id(self.scroll.clone()),
                 )
-                .max_height(most),
+                .max_height(most(screen)),
             )
             .push(container(buttons).padding(margin))
             .into()
     }
+}
+
+/// The height the fields may take on a screen of this height. The popup begins a fifth of the way down.
+fn most(screen: Option<f32>) -> f32 {
+    screen.map_or(MOST_HEIGHT, |h| {
+        (h * 0.8 - AROUND_FIELDS).clamp(FIELD_HEIGHT, MOST_HEIGHT)
+    })
+}
+
+/// About what this field takes with the space below it.
+fn height(field: &Field) -> f32 {
+    if field.lines {
+        FIELD_HEIGHT - LINE_HEIGHT + BOX_HEIGHT
+    } else {
+        FIELD_HEIGHT
+    }
+}
+
+/// The keys of a box with several lines. Ctrl+Enter belongs to the form.
+fn box_keys<M>(press: KeyPress) -> Option<Binding<M>> {
+    if press.modifiers.control() && press.key == Key::Named(Named::Enter) {
+        None
+    } else {
+        Binding::from_key_press(press)
+    }
+}
+
+/// A key and what it does.
+pub fn key_hint<'a, M: 'a>(key: &'static str, what: String) -> Element<'a, M> {
+    row::with_capacity(2)
+        .spacing(6)
+        .push(text::caption(key).font(cosmic::font::semibold()))
+        .push(text::caption(what))
+        .into()
 }

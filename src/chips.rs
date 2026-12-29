@@ -1,7 +1,9 @@
 //! The chips behind the markers in the editor. The editor draws text only, so this lies around it: it lays the same
-//! text out the same way, finds where the markers are, and draws a pill with its icon behind each.
+//! text out the same way, finds where the markers are, and draws a pill with its icon behind each. A click on a chip
+//! that holds something asks for it to be changed.
 
 use std::cell::Cell;
+use std::ops::Range;
 use std::rc::Rc;
 
 use cosmic::iced::advanced::text::{Paragraph as _, Span};
@@ -9,7 +11,9 @@ use cosmic::iced::advanced::widget::{Operation, Tree, tree};
 use cosmic::iced::advanced::{
     Clipboard, Layout, Shell, Widget, layout, mouse, renderer, svg, text,
 };
-use cosmic::iced::{Border, Color, Event, Length, Pixels, Rectangle, Size, Vector, alignment};
+use cosmic::iced::{
+    Border, Color, Event, Length, Pixels, Point, Rectangle, Size, Vector, alignment, keyboard,
+};
 use cosmic::{Element, Renderer, Theme};
 
 use crate::tokens::{self, Kind};
@@ -21,6 +25,9 @@ pub const PAD: f32 = 12.0;
 
 const PILL_H: f32 = 22.0;
 const ICON: f32 = 12.0;
+
+/// A pointer that moves further than this while pressed is dragging.
+const STILL: f32 = 3.0;
 
 type Paragraph = <Renderer as text::Renderer>::Paragraph;
 
@@ -61,6 +68,8 @@ pub struct Chips<'a, M> {
     editor: Element<'a, M>,
     /// Told the width the editor got.
     width: Rc<Cell<f32>>,
+    /// Takes the line and columns of a clicked marker.
+    on_click: fn(usize, Range<usize>) -> M,
 }
 
 pub fn chips<'a, M>(
@@ -68,12 +77,14 @@ pub fn chips<'a, M>(
     gone: Vec<u32>,
     editor: impl Into<Element<'a, M>>,
     width: Rc<Cell<f32>>,
+    on_click: fn(usize, Range<usize>) -> M,
 ) -> Chips<'a, M> {
     Chips {
         text,
         gone,
         editor: editor.into(),
         width,
+        on_click,
     }
 }
 
@@ -81,21 +92,50 @@ pub fn chips<'a, M>(
 struct State {
     /// Where the chips go, from the editor's corner.
     pills: Vec<Pill>,
+    shift: bool,
+    /// The chip the button went down on, while it may still be a click.
+    press: Option<(Marker, Point)>,
 }
 
-/// A chip's place and kind, and whether what it stands for is deleted.
-type Pill = (Rectangle, Kind, bool);
+/// The line and columns of a marker.
+type Marker = (usize, Range<usize>);
+
+struct Pill {
+    place: Rectangle,
+    kind: Kind,
+    /// Whether what it stands for is deleted.
+    deleted: bool,
+    marker: Marker,
+}
+
+impl State {
+    /// The marker of the chip under the pointer that a click would open.
+    fn openable(&self, cursor: mouse::Cursor, origin: Point) -> Option<&Marker> {
+        let at = cursor.position()?;
+        let at = Point::new(at.x - origin.x, at.y - origin.y);
+        self.pills
+            .iter()
+            .find(|p| p.kind.opens() && p.place.contains(at))
+            .map(|p| &p.marker)
+    }
+}
 
 fn pills(text: &str, gone: &[u32], width: f32, renderer: &Renderer) -> Vec<Pill> {
     use text::Renderer as _;
     let mut spans: Vec<Span<'_, ()>> = Vec::new();
     let mut marked = Vec::new();
     let mut done = 0;
+    let (mut line, mut line_start) = (0, 0);
     for (range, kind) in tokens::spans(text) {
+        for (at, _) in text[done..range.start].match_indices('\n') {
+            line += 1;
+            line_start = done + at + 1;
+        }
         spans.push(Span::new(&text[done..range.start]));
         if kind != Kind::Other {
             let deleted = tokens::is_one_of(&text[range.clone()], gone);
-            marked.push((spans.len(), kind, deleted));
+            let marker = (line, range.start - line_start..range.end - line_start);
+            marked.push((spans.len(), kind, deleted, marker));
         }
         done = range.end;
         spans.push(Span::new(&text[range]));
@@ -107,19 +147,21 @@ fn pills(text: &str, gone: &[u32], width: f32, renderer: &Renderer) -> Vec<Pill>
     let paragraph = layout_of(&spans, width, renderer.default_font());
     marked
         .into_iter()
-        .flat_map(|(i, kind, deleted)| {
+        .flat_map(|(i, kind, deleted, marker)| {
             paragraph
                 .span_bounds(i)
                 .into_iter()
                 .filter(|r| r.width > 1.0)
-                .map(move |r| {
-                    let pill = Rectangle {
+                .map(move |r| Pill {
+                    place: Rectangle {
                         x: PAD + r.x,
                         y: PAD + r.y + (r.height - PILL_H) / 2.0,
                         width: r.width,
                         height: PILL_H,
-                    };
-                    (pill, kind, deleted)
+                    },
+                    kind,
+                    deleted,
+                    marker: marker.clone(),
                 })
         })
         .collect()
@@ -213,6 +255,36 @@ impl<M> Widget<M, Theme, Renderer> for Chips<'_, M> {
                 viewport,
             );
         }
+        let state = tree.state.downcast_mut::<State>();
+        match event {
+            Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => state.shift = m.shift(),
+            Event::Mouse(mouse::Event::ButtonPressed(button)) => {
+                state.press = None;
+                if *button == mouse::Button::Left
+                    && !state.shift
+                    && let Some(at) = cursor.position()
+                {
+                    let marker = state.openable(cursor, layout.position()).cloned();
+                    state.press = marker.map(|m| (m, at));
+                }
+            }
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                if let (Some((_, from)), Some(to)) = (&state.press, cursor.position())
+                    && from.distance(to) > STILL
+                {
+                    state.press = None;
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                if let Some((marker, _)) = state.press.take()
+                    && state.openable(cursor, layout.position()) == Some(&marker)
+                {
+                    let (line, columns) = marker;
+                    shell.publish((self.on_click)(line, columns));
+                }
+            }
+            _ => {}
+        }
     }
 
     fn mouse_interaction(
@@ -223,6 +295,10 @@ impl<M> Widget<M, Theme, Renderer> for Chips<'_, M> {
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
+        let state = tree.state.downcast_ref::<State>();
+        if !state.shift && state.openable(cursor, layout.position()).is_some() {
+            return mouse::Interaction::Pointer;
+        }
         layout
             .children()
             .next()
@@ -252,13 +328,13 @@ impl<M> Widget<M, Theme, Renderer> for Chips<'_, M> {
         let cosmic = theme.cosmic();
         let accent: Color = cosmic.accent_text_color().into();
         let origin = layout.position();
-        for (pill, kind, deleted) in &tree.state.downcast_ref::<State>().pills {
-            let accent = if *deleted {
+        for pill in &tree.state.downcast_ref::<State>().pills {
+            let accent = if pill.deleted {
                 cosmic.warning_text_color().into()
             } else {
                 accent
             };
-            let bounds = *pill + Vector::new(origin.x, origin.y);
+            let bounds = pill.place + Vector::new(origin.x, origin.y);
             renderer.fill_quad(
                 renderer::Quad {
                     bounds,
@@ -276,7 +352,7 @@ impl<M> Widget<M, Theme, Renderer> for Chips<'_, M> {
                 width: ICON,
                 height: ICON,
             };
-            let mut mark = svg::Svg::new(svg::Handle::from_memory(icon(*kind)));
+            let mut mark = svg::Svg::new(svg::Handle::from_memory(icon(pill.kind)));
             mark.color = Some(accent);
             renderer.draw_svg(mark, at, *viewport);
         }

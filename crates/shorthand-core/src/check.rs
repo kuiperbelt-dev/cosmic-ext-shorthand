@@ -78,18 +78,15 @@ pub fn overlap(library: &Library, id: u32) -> Option<Overlap<'_>> {
                 .strip_prefix(short)
                 .is_some_and(|rest| !(after_word(short) && rest.starts_with(char::is_alphanumeric)))
     };
-    let others = || {
-        library
-            .snippets
-            .iter()
-            .filter(|o| o.id != id && expands(library, o))
-    };
+    // The letters are compared first: asking whether a snippet expands goes through all of them, and the list asks
+    // this of every row.
+    let others = || library.snippets.iter().filter(|o| o.id != id);
     others()
-        .find(|o| letters(o).is_some_and(|a| starts(mine, a)))
+        .find(|o| letters(o).is_some_and(|a| starts(mine, a)) && expands(library, o))
         .map(Overlap::CutBy)
         .or_else(|| {
             others()
-                .find(|o| letters(o).is_some_and(|a| starts(a, mine)))
+                .find(|o| letters(o).is_some_and(|a| starts(a, mine)) && expands(library, o))
                 .map(Overlap::Cuts)
         })
 }

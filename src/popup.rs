@@ -31,7 +31,7 @@ use shorthand_core::render::{Answers, Shown, ended, one_line, render};
 use shorthand_core::search::search;
 use shorthand_core::{Dates, Library, Snippet, store};
 
-use crate::form::{self, Form};
+use crate::form::{self, Form, key_hint};
 use crate::view::{line, title_key};
 use crate::{clip, clock, fl, recent};
 
@@ -227,8 +227,8 @@ impl Popup {
             return Task::none();
         }
         recent::used(snippet.id);
-        if let Some(form) = Form::new(&self.lib, &snippet) {
-            let focus = form.focus();
+        if let Some(mut form) = Form::new(&self.lib, &snippet) {
+            let focus = form.focus(self.screen);
             self.form = Some(form);
             return focus;
         }
@@ -279,21 +279,26 @@ impl Popup {
         }
     }
 
-    fn form_key(&mut self, key: Key, shift: bool, repeat: bool) -> Task<Message> {
+    fn form_key(
+        &mut self,
+        key: Key,
+        modifiers: keyboard::Modifiers,
+        repeat: bool,
+    ) -> Task<Message> {
         let Some(form) = &mut self.form else {
             return Task::none();
         };
         match key {
             Key::Named(Named::Escape) => return self.cancel(),
             // A key still held from the list must not send the form off.
-            Key::Named(Named::Enter) if !repeat => {
+            Key::Named(Named::Enter) if !repeat && (modifiers.control() || !form.in_box()) => {
                 return cosmic::task::message(cosmic::Action::App(Message::Form(
                     form::Msg::Insert,
                 )));
             }
             Key::Named(Named::Tab) => {
-                form.step(shift);
-                return form.focus();
+                form.step(modifiers.shift());
+                return form.focus(self.screen);
             }
             Key::Named(Named::ArrowLeft) => form.turn(true),
             Key::Named(Named::ArrowRight) => form.turn(false),
@@ -385,13 +390,6 @@ impl Popup {
                 .height(Length::Fixed(height))
                 .into()
         };
-        let key = |k: &'static str, what: String| -> Element<'_, Message> {
-            row::with_capacity(2)
-                .spacing(6)
-                .push(text::caption(k).font(cosmic::font::semibold()))
-                .push(text::caption(what))
-                .into()
-        };
         let keys = row::with_capacity(5)
             .spacing(20)
             .padding(Padding {
@@ -400,11 +398,11 @@ impl Popup {
                 left: 12.0,
                 right: 12.0,
             })
-            .push(key("↑ ↓", fl!("key-choose")))
-            .push(key("Enter", fl!("key-insert")))
-            .push(key("Ctrl+E", fl!("key-edit")))
+            .push(key_hint("↑ ↓", fl!("key-choose")))
+            .push(key_hint("Enter", fl!("key-insert")))
+            .push(key_hint("Ctrl+E", fl!("key-edit")))
             .push(widget::space::horizontal().width(Length::Fill))
-            .push(key("Esc", fl!("key-close")));
+            .push(key_hint("Esc", fl!("key-close")));
         let body = column::with_capacity(4)
             .spacing(8)
             .push(field)
@@ -536,8 +534,8 @@ impl cosmic::Application for Popup {
                 return self.scroll();
             }
             Message::Focus => {
-                return match &self.form {
-                    Some(form) => form.focus(),
+                return match &mut self.form {
+                    Some(form) => form.focus(self.screen),
                     None => widget::text_input::focus(self.input.clone()),
                 };
             }
@@ -560,7 +558,7 @@ impl cosmic::Application for Popup {
                     return Task::none();
                 }
                 if self.form.is_some() {
-                    return self.form_key(key, modifiers.shift(), repeat);
+                    return self.form_key(key, modifiers, repeat);
                 }
                 let ctrl = modifiers.control();
                 let last = self.found().len().saturating_sub(1);

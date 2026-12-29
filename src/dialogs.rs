@@ -1,10 +1,12 @@
 //! The dialogs of the window: what each one holds, and how it looks.
 
+use std::ops::Range;
+
 use cosmic::iced::widget::text_editor;
 use cosmic::iced::{Alignment, Border, Length, Padding, window};
 use cosmic::widget::{self, button, column, container, row, text};
 use cosmic::{Element, theme};
-use shorthand_core::{DateFormat, Dates, Shift, Unit};
+use shorthand_core::{Blank, DateFormat, Dated, Dates, Piece, Shift, Unit};
 
 use crate::app::{App, Message};
 use crate::editor::title;
@@ -59,9 +61,7 @@ pub enum Dialog {
         query: String,
         chosen: Option<u32>,
     },
-    Blank {
-        name: String,
-    },
+    Blank(Blank),
     /// The words to choose from are in `App::choices`, one on each line.
     Choice {
         name: String,
@@ -71,6 +71,40 @@ pub enum Dialog {
         rename: Option<u32>,
         name: String,
     },
+}
+
+/// The marker a dialog is changing: its snippet, place and what it stood for when the dialog opened.
+pub struct Editing {
+    pub snippet: u32,
+    pub line: usize,
+    pub columns: Range<usize>,
+    pub was: Piece,
+}
+
+/// What the Date dialog shows for a date.
+pub fn date_of(dated: &Dated) -> Dialog {
+    let (when, number, unit) = match dated.shift {
+        Some(Shift { add, unit }) if add != 0 => {
+            let when = if add < 0 { When::Earlier } else { When::Later };
+            (when, add.unsigned_abs().to_string(), unit)
+        }
+        _ => (When::Today, "1".into(), Unit::Days),
+    };
+    Dialog::Date {
+        format: dated.format,
+        when,
+        number,
+        unit,
+    }
+}
+
+/// The button that takes what a dialog holds into the text.
+fn confirm(app: &App) -> String {
+    if app.editing.is_some() {
+        fl!("save")
+    } else {
+        fl!("insert")
+    }
 }
 
 fn date_row<'a>(dates: &Dates, format: DateFormat, chosen: DateFormat) -> Element<'a, Message> {
@@ -159,24 +193,20 @@ fn snippet_dialog<'a>(
     } else {
         // The dialog stays inside a low window.
         let most = (app.window.1 - 250.0).clamp(120.0, 300.0);
-        body.push(
-            container(widget::scrollable(
-                column::with_children(rows)
-                    .spacing(ROW_GAP)
-                    // Clear of the scrollbar.
-                    .padding(Padding {
-                        right: 12.0,
-                        ..Padding::ZERO
-                    }),
-            ))
-            .max_height(most),
-        )
+        let list = column::with_children(rows)
+            .spacing(ROW_GAP)
+            // Clear of the scrollbar.
+            .padding(Padding {
+                right: 12.0,
+                ..Padding::ZERO
+            });
+        body.push(container(widget::scrollable(list).id(app.offered_id.clone())).max_height(most))
     };
     widget::dialog()
         .title(fl!("snippet-title"))
         .control(body)
         .primary_action(
-            button::suggested(fl!("insert")).on_press_maybe(chosen.map(|_| Message::DialogOk)),
+            button::suggested(confirm(app)).on_press_maybe(chosen.map(|_| Message::DialogOk)),
         )
         .secondary_action(cancel)
         .width(Length::Fixed(400.0))
@@ -243,7 +273,7 @@ pub fn view<'a>(app: &'a App, d: &'a Dialog) -> Element<'a, Message> {
                         .push(column::with_children(rows)),
                 )
                 .primary_action(
-                    button::suggested(fl!("insert"))
+                    button::suggested(confirm(app))
                         .on_press_maybe(shift.map(|_| Message::DialogOk)),
                 )
                 .secondary_action(cancel)
@@ -251,13 +281,35 @@ pub fn view<'a>(app: &'a App, d: &'a Dialog) -> Element<'a, Message> {
                 .into()
         }
         Dialog::Snippet { query, chosen } => snippet_dialog(app, query, *chosen, cancel),
-        Dialog::Blank { name } => {
-            let field = name_field(app, name);
+        Dialog::Blank(blank) => {
+            let name = &blank.name;
+            let default = widget::text_input("", blank.default.as_str())
+                .on_input(Message::BlankDefault)
+                .on_submit(|_| Message::DialogOk)
+                .style(field_style(false));
+            // A button around the switch takes the keyboard, which the switch cannot.
+            let switch =
+                button::custom(widget::toggler(blank.lines).on_toggle(Message::BlankLines))
+                    .id(app.lines_id.clone())
+                    .padding(4)
+                    .class(plain_style(false))
+                    .on_press(Message::BlankLines(!blank.lines));
+            let several = row::with_capacity(2)
+                .spacing(GAP)
+                .align_y(Alignment::Center)
+                .push(text::body(fl!("blank-lines")).width(Length::Fill))
+                .push(switch);
             widget::dialog()
                 .title(fl!("blank-title"))
-                .control(labeled(fl!("blank-name"), field))
+                .control(
+                    column::with_capacity(3)
+                        .spacing(12)
+                        .push(labeled(fl!("blank-name"), name_field(app, name)))
+                        .push(labeled(fl!("blank-default"), default))
+                        .push(several),
+                )
                 .primary_action(
-                    button::suggested(fl!("insert"))
+                    button::suggested(confirm(app))
                         .on_press_maybe((!name.trim().is_empty()).then_some(Message::DialogOk)),
                 )
                 .secondary_action(cancel)
@@ -283,7 +335,7 @@ pub fn view<'a>(app: &'a App, d: &'a Dialog) -> Element<'a, Message> {
                         .push(labeled(fl!("choice-lines"), list)),
                 )
                 .primary_action(
-                    button::suggested(fl!("insert"))
+                    button::suggested(confirm(app))
                         .on_press_maybe(enough.then_some(Message::DialogOk)),
                 )
                 .secondary_action(cancel)

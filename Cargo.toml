@@ -1,6 +1,6 @@
 [package]
 name = "cosmic-ext-shorthand"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Text snippets for the COSMIC desktop"
@@ -12,6 +12,8 @@ default-members = [".", "vendor/cosmic-ext-typing"]
 members = [".", "crates/shorthand-core", "crates/cosmic-keylabel", "crates/cosmic-shortcuts", "vendor/cosmic-ext-typing"]
 
 [dependencies]
+# The version libcosmic uses, to tell a canceled file chooser from a failed one.
+ashpd = { version = "0.14", default-features = false }
 shorthand-core = { path = "crates/shorthand-core" }
 # Menus, drawer, sidebar, search box and empty page, the same in every app (vendor/README.md).
 cosmic-ext-parts = { path = "vendor/cosmic-ext-parts" }

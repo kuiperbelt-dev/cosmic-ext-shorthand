@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -23,9 +24,10 @@ use cosmic_ext_typing::client::Client;
 use cosmic_ext_typing::proto::{Ask, Line};
 use shorthand_core::check::expands;
 use shorthand_core::store::{self, Problem};
-use shorthand_core::{DateFormat, Dated, Dates, Library, Piece, Snippet, Unit};
+use shorthand_core::transfer::{self, Added, Merged};
+use shorthand_core::{Blank, DateFormat, Dated, Dates, Library, Piece, Snippet, Unit};
 
-use crate::dialogs::{Dialog, When, lines_of, shift};
+use crate::dialogs::{Dialog, Editing, When, lines_of, shift};
 use crate::editor::{self, Changed, Editor};
 use crate::help::Drawer;
 use crate::journal::{Change, Journal};
@@ -79,6 +81,9 @@ impl cosmic::app::CosmicFlags for Cli {
 pub enum MenuAction {
     New,
     NewGroup,
+    Import,
+    Export,
+    ExportGroup,
     Quit,
     Undo,
     Redo,
@@ -106,6 +111,7 @@ impl menu::Action for MenuAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupAction {
     Rename(u32),
+    Export(u32),
     Delete(u32),
 }
 
@@ -115,6 +121,7 @@ impl menu::Action for GroupAction {
     fn message(&self) -> Message {
         match *self {
             GroupAction::Rename(id) => Message::RenameGroup(id),
+            GroupAction::Export(id) => Message::Export(Some(id)),
             GroupAction::Delete(id) => Message::DeleteGroup(id),
         }
     }
@@ -203,6 +210,13 @@ pub enum Message {
     ListScrolled(f32, f32),
     InsertMenu(bool),
     Insert(Piece),
+    /// The marker at these columns of a line was clicked.
+    ChipClicked(usize, Range<usize>),
+    /// Change the insert at the text cursor.
+    ChangeInsert,
+    /// Open the dialog of the marker here, once the text has let go of the keyboard.
+    OpenChip(usize, Range<usize>),
+    ShowOffered,
     AskDate,
     AskSnippet,
     SnippetChoice(u32),
@@ -214,6 +228,8 @@ pub enum Message {
     DateNumber(String),
     DateUnit(usize),
     DialogInput(String),
+    BlankDefault(String),
+    BlankLines(bool),
     DialogOk,
     DialogCancel,
     SetGroup(usize),
@@ -221,6 +237,12 @@ pub enum Message {
     NewGroup,
     RenameGroup(u32),
     DeleteGroup(u32),
+    /// Asks where to write a group, or everything.
+    Export(Option<u32>),
+    /// Whether the file was written.
+    Exported(bool),
+    /// What was in the chosen file.
+    Imported(Result<Box<Library>, Problem>),
     Undo(u64),
     /// The newest change is taken back, or made again.
     StepBack,
@@ -284,6 +306,9 @@ pub struct App {
     pub group_id: widget::Id,
     pub delete_id: widget::Id,
     pub choices_id: widget::Id,
+    pub lines_id: widget::Id,
+    /// The list of snippets to insert.
+    pub offered_id: cosmic::iced::widget::Id,
     pub query: String,
     pub search_open: bool,
     pub window: (f32, f32),
@@ -292,6 +317,8 @@ pub struct App {
     pub in_editor: bool,
     pub drawer: Option<Drawer>,
     pub dialog: Option<Dialog>,
+    /// Set while the open dialog changes a marker rather than inserting one.
+    pub editing: Option<Editing>,
     pub insert_open: bool,
     pub about: About,
     pub toasts: Toasts<Message>,
@@ -771,6 +798,81 @@ impl App {
         self.undo_toast(fl!("toast-group-deleted"), serial)
     }
 
+    fn toast(&mut self, text: String) -> Task<Message> {
+        self.toasts.push(Toast::new(text)).map(cosmic::Action::App)
+    }
+
+    fn export(&mut self, group: Option<u32>) -> Task<Message> {
+        if !transfer::any(&self.lib, group) {
+            return Task::none();
+        }
+        let name = match group.and_then(|g| self.lib.group(g)) {
+            Some(g) => g.name.clone(),
+            None => fl!("export-name"),
+        };
+        let library = transfer::export(&self.lib, group);
+        let asked = crate::transfer::export(transfer::file_name(&name), library);
+        cosmic::task::future(async move { asked.await.map_or(Message::None, Message::Exported) })
+    }
+
+    fn ask_import(&mut self) -> Task<Message> {
+        cosmic::task::future(async {
+            let read = crate::transfer::import().await;
+            read.map_or(Message::None, |r| Message::Imported(r.map(Box::new)))
+        })
+    }
+
+    /// Adds what a file holds, as one step.
+    fn import(&mut self, read: Result<Box<Library>, Problem>) -> Task<Message> {
+        if self.locked {
+            return Task::none();
+        }
+        let from = match read {
+            Ok(from) => from,
+            Err(problem) => {
+                log(&format!("nothing was imported: {problem:?}"));
+                return self.toast(match problem {
+                    Problem::Damaged => fl!("toast-import-other"),
+                    Problem::Newer => fl!("toast-import-newer"),
+                    Problem::Io(_) => fl!("toast-import-unreadable"),
+                });
+            }
+        };
+        let Merged { added, left_out } = transfer::merge(&mut self.lib, &from);
+        let count = added.snippets.len();
+        let text = match (count, left_out) {
+            (0, here) => fl!("toast-already-here", count = here),
+            (_, 0) => fl!("toast-imported", count = count),
+            (_, here) => fl!("toast-imported-some", count = count, here = here),
+        };
+        if added.is_empty() {
+            return self.toast(text);
+        }
+        self.groups_changed();
+        self.show_imported(&added);
+        self.save_now();
+        let serial = self.journal.note(Change::TakeOut(added));
+        let scroll = self.follow_row();
+        Task::batch([scroll, self.undo_toast(text, serial)])
+    }
+
+    /// Lists everything, with what came in at the top and the first of it open.
+    fn show_imported(&mut self, added: &Added) {
+        let Some(first) = added.snippets.first().copied() else {
+            return;
+        };
+        self.query.clear();
+        self.search_open = false;
+        self.sidebar_over = false;
+        self.in_editor = false;
+        self.group = None;
+        self.show(Some(first));
+        // Without a place they stand at the top, in the order of the file.
+        for id in &added.snippets {
+            self.places.remove(id);
+        }
+    }
+
     /// Takes a step back, or makes one again, and shows what changed.
     fn step(&mut self, back: bool, serial: Option<u64>) -> Task<Message> {
         let (serial, change) = if back {
@@ -802,9 +904,15 @@ impl App {
             _ => None,
         };
         let restored = matches!(change, Change::Restore { .. });
+        let imports = matches!(change, Change::PutIn(_));
+        let unimports = matches!(change, Change::TakeOut(_));
         let listed: Vec<u32> = self.listed().iter().map(|s| s.id).collect();
         let Some(reverse) = change.apply(&mut self.lib, self.editor.content.cursor()) else {
             return Task::none();
+        };
+        let imported = match &reverse {
+            Change::TakeOut(added) if imports => Some(added.clone()),
+            _ => None,
         };
         if back {
             self.journal.taken_back(reverse);
@@ -837,6 +945,12 @@ impl App {
             }
             Some((id, None)) if self.open == Some(id) => self.select_after(id, listed),
             _ => self.follow_list(),
+        }
+        if let Some(added) = imported {
+            self.show_imported(&added);
+        } else if unimports {
+            // Its text may hold one of those that went.
+            self.load_editor();
         }
         self.save_now();
         Task::batch([self.follow_row(), self.follow_cursor()])
@@ -1025,13 +1139,13 @@ impl App {
                 Some(id) => return self.update_inner(Message::Insert(Piece::Snippet(id))),
                 None => self.dialog = Some(Dialog::Snippet { query, chosen }),
             },
-            Some(Dialog::Blank { name }) => {
-                let name = name.trim().to_string();
-                if name.is_empty() {
-                    self.dialog = Some(Dialog::Blank { name });
+            Some(Dialog::Blank(mut blank)) => {
+                blank.name = blank.name.trim().to_string();
+                if blank.name.is_empty() {
+                    self.dialog = Some(Dialog::Blank(blank));
                     return Task::none();
                 }
-                return self.update_inner(Message::Insert(Piece::Blank(name)));
+                return self.update_inner(Message::Insert(Piece::Blank(blank)));
             }
             Some(Dialog::Choice { name }) => {
                 let of = lines_of(&self.choices.text());
@@ -1096,13 +1210,20 @@ impl App {
         };
         self.shortcut = shortcut_state();
         self.save_config();
-        self.toasts.push(Toast::new(text)).map(cosmic::Action::App)
+        self.toast(text)
     }
 
     fn on_menu(&mut self, a: MenuAction) -> Task<Message> {
         match a {
             MenuAction::New => return self.new_snippet(),
             MenuAction::NewGroup => return self.ask_group_name(None),
+            MenuAction::Import => return self.ask_import(),
+            MenuAction::Export => return self.export(None),
+            MenuAction::ExportGroup => {
+                if self.group.is_some() {
+                    return self.export(self.group);
+                }
+            }
             MenuAction::Quit => {
                 self.leave();
                 return cosmic::iced::exit();
@@ -1179,8 +1300,100 @@ impl App {
         self.update_inner(Message::SnippetChoice(id))
     }
 
+    /// Asks to change a marker. The text lets go of the keyboard first: nothing reaches what lies behind a dialog.
+    fn ask_chip(&self, line: usize, columns: Range<usize>) -> Task<Message> {
+        match self.editor.chip(line, columns.clone()) {
+            Some(_) => operate(focusable::unfocus())
+                .chain(cosmic::task::message(Message::OpenChip(line, columns))),
+            None => Task::none(),
+        }
+    }
+
+    /// Opens the dialog a marker was made with, filled with what it holds.
+    fn change_chip(&mut self, line: usize, columns: Range<usize>) -> Task<Message> {
+        let (Some(snippet), Some(was)) = (self.open, self.editor.chip(line, columns.clone()))
+        else {
+            return Task::none();
+        };
+        let field = self.dialog_id.clone();
+        let fill = match &was {
+            Piece::Date(dated) => {
+                let dialog = dialogs::date_of(dated);
+                let today = matches!(
+                    dialog,
+                    Dialog::Date {
+                        when: When::Today,
+                        ..
+                    }
+                );
+                self.dialog = Some(dialog);
+                if today {
+                    Task::none()
+                } else {
+                    self.select_in(&field)
+                }
+            }
+            Piece::Snippet(id) => {
+                let chosen = self.lib.get(*id).map(|s| s.id);
+                self.dialog = Some(Dialog::Snippet {
+                    query: String::new(),
+                    chosen,
+                });
+                // The list has to be drawn before it can scroll.
+                Task::batch([
+                    widget::text_input::focus(field),
+                    after(Duration::from_millis(30), Message::ShowOffered),
+                ])
+            }
+            Piece::Blank(blank) => {
+                self.dialog = Some(Dialog::Blank(blank.clone()));
+                self.select_in(&field)
+            }
+            Piece::Choice { name, of } => {
+                self.choices = Content::with_text(&of.join("\n"));
+                self.dialog = Some(Dialog::Choice { name: name.clone() });
+                self.select_in(&field)
+            }
+            _ => return Task::none(),
+        };
+        self.editing = Some(Editing {
+            snippet,
+            line,
+            columns,
+            was,
+        });
+        self.insert_open = false;
+        self.group_open = false;
+        fill
+    }
+
+    /// Scrolls the list of snippets to insert so that the chosen one is in view.
+    fn show_offered(&self) -> Task<Message> {
+        let Some(Dialog::Snippet {
+            query,
+            chosen: Some(chosen),
+        }) = &self.dialog
+        else {
+            return Task::none();
+        };
+        let offered = self.offered(query);
+        let Some(at) = offered.iter().position(|s| s.id == *chosen) else {
+            return Task::none();
+        };
+        // Rows are alike, so the same way down the list as down its rows keeps the row in view.
+        let y = at as f32 / offered.len().saturating_sub(1).max(1) as f32;
+        cosmic::iced::widget::operation::snap_to(
+            self.offered_id.clone(),
+            cosmic::iced::widget::scrollable::RelativeOffset {
+                x: None,
+                y: Some(y),
+            },
+        )
+    }
+
     /// Closes a dialog without its action. One that inserts gives the keyboard back to the text.
     fn close_dialog(&mut self) -> Task<Message> {
+        self.editing = None;
         match self.dialog.take() {
             Some(Dialog::Group { .. }) | None => Task::none(),
             Some(_) => focus(self.editor_id.clone()),
@@ -1244,6 +1457,12 @@ impl App {
             return match key {
                 Key::Named(Named::ArrowUp) => self.move_choice(false),
                 Key::Named(Named::ArrowDown) => self.move_choice(true),
+                Key::Character(ref c) if c == " " && !captured && !repeat => match &self.dialog {
+                    Some(Dialog::Blank(blank)) => {
+                        self.if_in(&self.lines_id, Message::BlankLines(!blank.lines))
+                    }
+                    _ => Task::none(),
+                },
                 _ => Task::none(),
             };
         }
@@ -1464,12 +1683,31 @@ impl App {
             Message::Insert(piece) => {
                 self.insert_open = false;
                 let label = editor::label(&piece, &self.lib, &self.dates);
-                let save = match self.editor.insert(&piece, &label) {
+                let changed = match self.editing.take() {
+                    Some(e) if self.open == Some(e.snippet) => self
+                        .editor
+                        .replace(e.line, e.columns, &e.was, &piece, &label),
+                    Some(_) => None,
+                    None => self.editor.insert(&piece, &label),
+                };
+                let save = match changed {
                     Some(changed) => self.text_changed(changed),
                     None => Task::none(),
                 };
                 return Task::batch([save, self.follow_cursor(), focus(self.editor_id.clone())]);
             }
+            Message::ChipClicked(line, columns) => {
+                if self.dialog.is_none() {
+                    return self.ask_chip(line, columns);
+                }
+            }
+            Message::ChangeInsert => {
+                if let Some((line, columns)) = self.editor.chip_at_cursor() {
+                    return self.ask_chip(line, columns);
+                }
+            }
+            Message::OpenChip(line, columns) => return self.change_chip(line, columns),
+            Message::ShowOffered => return self.show_offered(),
             Message::AskDate => {
                 self.insert_open = false;
                 self.dialog = Some(Dialog::Date {
@@ -1495,9 +1733,7 @@ impl App {
             }
             Message::AskBlank => {
                 self.insert_open = false;
-                self.dialog = Some(Dialog::Blank {
-                    name: String::new(),
-                });
+                self.dialog = Some(Dialog::Blank(Blank::default()));
                 return widget::text_input::focus(self.dialog_id.clone());
             }
             Message::AskChoice => {
@@ -1534,7 +1770,9 @@ impl App {
             }
             Message::DialogInput(t) => match &mut self.dialog {
                 Some(
-                    Dialog::Group { name, .. } | Dialog::Blank { name } | Dialog::Choice { name },
+                    Dialog::Group { name, .. }
+                    | Dialog::Blank(Blank { name, .. })
+                    | Dialog::Choice { name },
                 ) => *name = t,
                 Some(Dialog::Snippet { .. }) => {
                     let first = self.offered(&t).first().map(|s| s.id);
@@ -1545,6 +1783,16 @@ impl App {
                 }
                 _ => {}
             },
+            Message::BlankDefault(t) => {
+                if let Some(Dialog::Blank(blank)) = &mut self.dialog {
+                    blank.default = t;
+                }
+            }
+            Message::BlankLines(on) => {
+                if let Some(Dialog::Blank(blank)) = &mut self.dialog {
+                    blank.lines = on;
+                }
+            }
             Message::DialogOk => return self.dialog_ok(),
             Message::DialogCancel => return self.close_dialog(),
             Message::SetGroup(i) => {
@@ -1566,6 +1814,10 @@ impl App {
             Message::NewGroup => return self.ask_group_name(None),
             Message::RenameGroup(id) => return self.ask_group_name(Some(id)),
             Message::DeleteGroup(id) => return self.delete_group(id),
+            Message::Export(group) => return self.export(group),
+            Message::Exported(true) => return self.toast(fl!("toast-exported")),
+            Message::Exported(false) => return self.toast(fl!("toast-export-failed")),
+            Message::Imported(read) => return self.import(read),
             Message::Undo(serial) => return self.step(true, Some(serial)),
             Message::StepBack => return self.step(true, None),
             Message::StepForward => return self.step(false, None),
@@ -1748,6 +2000,8 @@ impl cosmic::Application for App {
             group_id: widget::Id::new("shorthand-group"),
             delete_id: widget::Id::new("shorthand-delete"),
             choices_id: widget::Id::new("shorthand-choices"),
+            lines_id: widget::Id::new("shorthand-lines"),
+            offered_id: cosmic::iced::widget::Id::new("shorthand-offered"),
             query: String::new(),
             search_open: false,
             window: (config.window.0 as f32, config.window.1 as f32),
@@ -1755,6 +2009,7 @@ impl cosmic::Application for App {
             in_editor: false,
             drawer: None,
             dialog: None,
+            editing: None,
             insert_open: false,
             about: crate::help::about(),
             toasts: Toasts::new(Message::CloseToast),

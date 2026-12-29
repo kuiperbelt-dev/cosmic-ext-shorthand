@@ -48,6 +48,16 @@
     <binary>cosmic-ext-shorthand</binary>
   </provides>
   <releases>
+    <release version="0.2.0" date="2026-12-28">
+      <description>
+        <ul>
+          <li>Backspace right after a snippet went in brings the abbreviation back</li>
+          <li>Click a date, a blank, a choice or another snippet in a text to change it</li>
+          <li>A blank can start with an answer, and can take several lines</li>
+          <li>Export and import of snippets</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-28">
       <description><p>First version.</p></description>
     </release>

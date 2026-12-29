@@ -1,5 +1,12 @@
 # Shorthand changelog
 
+## 0.2.0 (2026-12-28)
+
+- Backspace right after a snippet went in brings the abbreviation back.
+- Click a date, a blank, a choice or another snippet in a text to change it.
+- A blank can start with an answer, and can take several lines.
+- Export all snippets or one group to a file, and import them on another computer.
+
 ## 0.1.0 (2026-12-28)
 
 - First version: snippets that expand as you type, in groups of your own; dates, the time, the clipboard, other snippets,

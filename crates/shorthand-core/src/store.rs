@@ -24,7 +24,7 @@ struct Stored {
     library: Library,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Problem {
     /// The file is not what this program writes.
     Damaged,
@@ -40,15 +40,20 @@ pub fn read(path: &Path) -> Result<Library, Problem> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Library::default()),
         Err(e) => return Err(Problem::Io(e.kind())),
     };
+    parse(&bytes)
+}
+
+/// The library in the bytes of such a file.
+pub(crate) fn parse(bytes: &[u8]) -> Result<Library, Problem> {
     #[derive(Deserialize)]
     struct Head {
         version: u32,
     }
-    let head: Head = serde_json::from_slice(&bytes).map_err(|_| Problem::Damaged)?;
+    let head: Head = serde_json::from_slice(bytes).map_err(|_| Problem::Damaged)?;
     if head.version > VERSION {
         return Err(Problem::Newer);
     }
-    serde_json::from_slice::<Stored>(&bytes)
+    serde_json::from_slice::<Stored>(bytes)
         .map(|s| s.library)
         .map_err(|_| Problem::Damaged)
 }
@@ -132,7 +137,7 @@ pub fn save(path: &Path, library: &Library) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DateFormat, Dated, Piece, Shift, Unit};
+    use crate::{Blank, DateFormat, Dated, Piece, Shift, Unit};
 
     fn file() -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
@@ -162,6 +167,11 @@ mod tests {
             Piece::Cursor,
             Piece::Snippet(4),
             Piece::Blank("Name".into()),
+            Piece::Blank(Blank {
+                name: "Note".into(),
+                default: "none".into(),
+                lines: true,
+            }),
             Piece::Choice {
                 name: "Answer".into(),
                 of: vec!["yes".into(), "no".into()],
@@ -169,7 +179,11 @@ mod tests {
         ];
         save(&path, &l).unwrap();
         assert_eq!(read(&path), Ok(l));
-        // Today's date is written as it always was.
+        // A blank with a name alone and today's date are written as they always were.
+        assert_eq!(
+            serde_json::to_string(&Piece::Blank("Name".into())).unwrap(),
+            r#"{"blank":"Name"}"#
+        );
         assert_eq!(
             serde_json::to_string(&Piece::Date(DateFormat::DayFirst.into())).unwrap(),
             r#"{"date":"day-first"}"#

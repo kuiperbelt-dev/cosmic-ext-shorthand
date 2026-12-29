@@ -45,6 +45,7 @@ use crate::{grab, guard, log};
 const BACKSPACE: u32 = 14;
 const LEFT_SHIFT: u32 = 42;
 const LEFT: u32 = 105;
+const RIGHT: u32 = 106;
 /// A key that no keyboard has.
 const NO_KEY: u32 = 240;
 /// Longer texts go in pieces. Older programs cannot take more in one message.
@@ -69,6 +70,8 @@ struct Reported {
     secret: bool,
     /// The end of the text before the cursor, no longer than an abbreviation. None: the field does not say.
     before: Option<String>,
+    /// How many bytes before the cursor it reports.
+    reported: usize,
     /// Some text is selected.
     selection: bool,
 }
@@ -298,6 +301,8 @@ impl Wl {
             keys: self.takes_keys(),
             secret: f.secret,
             before: f.before.clone().filter(|_| !f.selection),
+            reported: f.reported,
+            selection: f.selection,
             takes,
             lines: match kind {
                 _ if !f.active => Lines::No,
@@ -732,6 +737,7 @@ impl Desktop {
             return;
         };
         if !text.is_empty() {
+            self.wl.engine.forget();
             let text = &text[text.ceil_char_boundary(text.len().saturating_sub(PIECE))..];
             let end = text.len() as i32;
             method.set_preedit_string(text.to_string(), end, end);
@@ -855,7 +861,7 @@ impl Desktop {
                 match a {
                     // The desktop has seen the key itself. A program hears of its modifier with the next one.
                     Act::Key { code, .. } if is_modifier(code) => {}
-                    Act::Key { .. } | Act::Erase(_) | Act::Left(_) => self.show_mods(),
+                    Act::Key { .. } | Act::Erase(_) | Act::Left(_) | Act::Right(_) => self.show_mods(),
                     _ => {}
                 }
                 let Some(forward) = self.wl.forward.clone() else {
@@ -873,9 +879,10 @@ impl Desktop {
                     Act::Mods(m) => self.shown_mods = m,
                     Act::Erase(n) => press(&forward, BACKSPACE, n as u32),
                     Act::Left(n) => press(&forward, LEFT, n),
-                    Act::Cut(bytes) => {
+                    Act::Right(n) => press(&forward, RIGHT, n),
+                    Act::Cut(before, after) => {
                         if let Some(m) = &self.method {
-                            m.delete_surrounding_text(bytes as u32, 0);
+                            m.delete_surrounding_text(before as u32, after as u32);
                         }
                     }
                     Act::Put(text) if self.wl.field.active => {
@@ -953,6 +960,7 @@ impl Dispatch<ZwpInputMethodV2, ()> for Wl {
             im::Event::SurroundingText { text, cursor, anchor } => {
                 let before = text.get(..cursor as usize).unwrap_or_default();
                 s.said.before = Some(s.engine.end_of(before).to_string());
+                s.said.reported = before.len();
                 s.said.selection = cursor != anchor;
             }
             im::Event::ContentType { hint, purpose } => {

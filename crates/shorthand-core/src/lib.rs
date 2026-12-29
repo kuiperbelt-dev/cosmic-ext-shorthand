@@ -5,6 +5,7 @@ pub mod date;
 pub mod render;
 pub mod search;
 pub mod store;
+pub mod transfer;
 
 use std::collections::BTreeMap;
 
@@ -27,8 +28,8 @@ pub enum Piece {
     Cursor,
     /// The text of another snippet, by its number.
     Snippet(u32),
-    /// A word asked for when the text goes in, by its name.
-    Blank(String),
+    /// A word or a text asked for when the snippet goes in.
+    Blank(Blank),
     /// One of some words, asked for when the text goes in. The first is chosen in advance.
     Choice {
         name: String,
@@ -37,6 +38,81 @@ pub enum Piece {
     /// Something a newer version knows. It is kept, and puts nothing in.
     #[serde(untagged)]
     Other(Value),
+}
+
+/// What a blank is called, what it is filled in with in advance, and whether it takes several lines.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "StoredBlank", into = "StoredBlank")]
+pub struct Blank {
+    pub name: String,
+    pub default: String,
+    pub lines: bool,
+}
+
+impl From<&str> for Blank {
+    fn from(name: &str) -> Blank {
+        Blank {
+            name: name.to_string(),
+            ..Blank::default()
+        }
+    }
+}
+
+/// A blank with nothing but its name is kept as the name alone.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum StoredBlank {
+    Name(String),
+    Full(FullBlank),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FullBlank {
+    name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    default: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    lines: bool,
+}
+
+impl From<StoredBlank> for Blank {
+    fn from(s: StoredBlank) -> Blank {
+        match s {
+            StoredBlank::Name(name) => Blank {
+                name,
+                ..Blank::default()
+            },
+            StoredBlank::Full(FullBlank {
+                name,
+                default,
+                lines,
+            }) => Blank {
+                name,
+                default,
+                lines,
+            },
+        }
+    }
+}
+
+impl From<Blank> for StoredBlank {
+    fn from(b: Blank) -> StoredBlank {
+        let Blank {
+            name,
+            default,
+            lines,
+        } = b;
+        if default.is_empty() && !lines {
+            StoredBlank::Name(name)
+        } else {
+            StoredBlank::Full(FullBlank {
+                name,
+                default,
+                lines,
+            })
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -87,6 +163,17 @@ pub struct Field {
     pub name: String,
     /// The words to choose from. Empty: a blank, written by hand.
     pub of: Vec<String>,
+    /// What a blank holds in advance.
+    pub default: String,
+    /// Whether a blank takes several lines.
+    pub lines: bool,
+}
+
+impl Field {
+    /// The answer before anything was written or chosen.
+    pub fn initial(&self) -> &str {
+        self.of.first().unwrap_or(&self.default)
+    }
 }
 
 /// What a new snippet's abbreviation starts as.
@@ -179,21 +266,31 @@ impl Library {
         false
     }
 
-    /// What has to be asked before the text can be made: in the order of appearance, each name once.
+    /// What has to be asked before the text can be made: in the order of appearance, each name once. A name used
+    /// more than once has the first default given, and several lines if one of its blanks does.
     pub fn fields(&self, snippet: &Snippet) -> Vec<Field> {
         let mut out: Vec<Field> = Vec::new();
         for piece in self.pieces(snippet) {
-            let (name, of) = match piece {
-                Piece::Blank(name) => (name, &[][..]),
-                Piece::Choice { name, of } => (name, &of[..]),
+            let (name, of, default, lines) = match piece {
+                Piece::Blank(b) => (&b.name, &[][..], b.default.as_str(), b.lines),
+                Piece::Choice { name, of } => (name, &of[..], "", false),
                 _ => continue,
             };
-            if !out.iter().any(|f| f.name == *name) {
+            let at = out.iter().position(|f| f.name == *name).unwrap_or_else(|| {
                 out.push(Field {
                     name: name.clone(),
                     of: of.to_vec(),
+                    default: String::new(),
+                    lines: false,
                 });
+                out.len() - 1
+            });
+            let field = &mut out[at];
+            if field.default.is_empty() {
+                field.default = default.to_string();
             }
+            // A choice stays a row of words.
+            field.lines |= lines && field.of.is_empty();
         }
         out
     }

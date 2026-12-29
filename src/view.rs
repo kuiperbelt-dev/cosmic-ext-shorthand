@@ -3,6 +3,8 @@
 use cosmic::iced::advanced::text::highlighter;
 use cosmic::iced::advanced::text::{Ellipsize, EllipsizeHeightLimit};
 use cosmic::iced::core::text::Wrapping;
+use cosmic::iced::keyboard::{Key, key::Named};
+use cosmic::iced::widget::text_editor::Binding;
 use cosmic::iced::widget::{rich_text, span, text_editor};
 use cosmic::iced::{Alignment, Background, Border, Color, Length, Padding, Point, window};
 use cosmic::widget::button::Style;
@@ -16,6 +18,7 @@ use shorthand_core::check::{
 };
 use shorthand_core::render::{Shown, one_line, plain, preview};
 use shorthand_core::search::fold;
+use shorthand_core::transfer;
 use shorthand_core::{Dates, Library, Piece, Snippet};
 
 use crate::app::{App, GroupAction, MenuAction, Message, RowAction, WIDE};
@@ -167,6 +170,12 @@ pub fn header_start(app: &App) -> Vec<Element<'_, Message>> {
     let file = vec![
         Item::Button(fl!("menu-new"), None, MenuAction::New),
         Item::Button(fl!("menu-new-group"), None, MenuAction::NewGroup),
+        when(!app.locked, fl!("menu-import"), MenuAction::Import),
+        when(
+            transfer::any(&app.lib, None),
+            fl!("menu-export"),
+            MenuAction::Export,
+        ),
         Item::Divider,
         Item::Button(fl!("menu-quit"), None, MenuAction::Quit),
     ];
@@ -185,6 +194,11 @@ pub fn header_start(app: &App) -> Vec<Element<'_, Message>> {
             app.group.is_some(),
             fl!("menu-rename-group"),
             MenuAction::RenameGroup,
+        ),
+        when(
+            app.group.is_some() && transfer::any(&app.lib, app.group),
+            fl!("menu-export-group"),
+            MenuAction::ExportGroup,
         ),
         when(
             app.group.is_some(),
@@ -264,6 +278,11 @@ pub fn group_menu(app: &App, id: u32) -> Vec<widget::menu::Tree<Message>> {
         &none,
         vec![
             Item::Button(fl!("menu-rename-group"), None, GroupAction::Rename(id)),
+            if transfer::any(&app.lib, Some(id)) {
+                Item::Button(fl!("menu-export-group"), None, GroupAction::Export(id))
+            } else {
+                Item::ButtonDisabled(fl!("menu-export-group"), None, GroupAction::Export(id))
+            },
             Item::Button(fl!("menu-delete-group"), None, GroupAction::Delete(id)),
         ],
     )
@@ -847,6 +866,16 @@ fn text_box<'a>(app: &'a App) -> Element<'a, Message> {
         .min_height(BOX_MIN)
         .height(Length::Shrink)
         .wrapping(Wrapping::Word)
+        .key_binding(|press| {
+            let change = press.modifiers.alt()
+                && press.key == Key::Named(Named::Enter)
+                && matches!(press.status, text_editor::Status::Focused { .. });
+            if change {
+                Some(Binding::Custom(Message::ChangeInsert))
+            } else {
+                Binding::from_key_press(press)
+            }
+        })
         .style(|t: &Theme, status| {
             let mut style = box_style(t, status);
             // The chips are drawn under the text, so the editor's own fill lets them through.
@@ -861,19 +890,24 @@ fn text_box<'a>(app: &'a App) -> Element<'a, Message> {
             }),
             font: None,
         });
-    let filled = container(chips::chips(text, gone, editor, app.box_width.clone())).class(
-        theme::Container::custom(|t| {
-            let c = t.cosmic();
-            container::Style {
-                background: Some(Background::Color(c.background(false).base.into())),
-                border: Border {
-                    radius: c.corner_radii.radius_s.into(),
-                    ..Border::default()
-                },
-                ..Default::default()
-            }
-        }),
-    );
+    let filled = container(chips::chips(
+        text,
+        gone,
+        editor,
+        app.box_width.clone(),
+        Message::ChipClicked,
+    ))
+    .class(theme::Container::custom(|t| {
+        let c = t.cosmic();
+        container::Style {
+            background: Some(Background::Color(c.background(false).base.into())),
+            border: Border {
+                radius: c.corner_radii.radius_s.into(),
+                ..Border::default()
+            },
+            ..Default::default()
+        }
+    }));
     filled.width(Length::Fill).into()
 }
 
@@ -1033,7 +1067,7 @@ fn editor<'a>(app: &'a App, s: &'a Snippet) -> Element<'a, Message> {
     .into()
 }
 
-fn empty_page<'a>() -> Element<'a, Message> {
+fn empty_page<'a>(app: &App) -> Element<'a, Message> {
     // The shared empty page takes a system icon only; this one is the app's own.
     let body = column::with_capacity(5)
         .spacing(12)
@@ -1052,9 +1086,17 @@ fn empty_page<'a>() -> Element<'a, Message> {
                 .align_x(Alignment::Center),
         )
         .push(
-            button::suggested(fl!("new-snippet"))
-                .leading_icon(icon::from_name("list-add-symbolic").size(16))
-                .on_press(Message::Menu(MenuAction::New)),
+            row::with_capacity(2)
+                .spacing(GAP)
+                .push(
+                    button::standard(fl!("menu-import"))
+                        .on_press_maybe((!app.locked).then_some(Message::Menu(MenuAction::Import))),
+                )
+                .push(
+                    button::suggested(fl!("new-snippet"))
+                        .leading_icon(icon::from_name("list-add-symbolic").size(16))
+                        .on_press(Message::Menu(MenuAction::New)),
+                ),
         );
     pane(container(body).center(Length::Fill).padding(24))
         .width(Length::Fill)
@@ -1136,7 +1178,7 @@ pub fn content(app: &App) -> Element<'_, Message> {
         },
     )));
     if app.lib.snippets.is_empty() {
-        panes = panes.push(empty_page());
+        panes = panes.push(empty_page(app));
     } else if app.has_two_panes() {
         panes = panes.push(list(app, Length::Fixed(LIST_W)));
         panes = panes.push(match open {

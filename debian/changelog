@@ -1,3 +1,12 @@
+cosmic-ext-shorthand (0.2.0) unstable; urgency=medium
+
+  * Backspace right after a snippet went in brings the abbreviation back.
+  * Click a date, a blank, a choice or another snippet in a text to change it.
+  * A blank can start with an answer, and can take several lines.
+  * Export and import of snippets.
+
+ -- Preston Brown <7024735+prestonbrown@users.noreply.github.com>  Mon, 28 Dec 2026 19:50:00 -0500
+
 cosmic-ext-shorthand (0.1.0) unstable; urgency=medium
 
   * First version.

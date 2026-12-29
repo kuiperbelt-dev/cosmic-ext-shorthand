@@ -3,6 +3,7 @@
 use std::time::Instant;
 
 use cosmic::iced::widget::text_editor::Cursor;
+use shorthand_core::transfer::{self, Added, Taken};
 use shorthand_core::{Group, Library, Piece, Snippet};
 
 use crate::editor::TYPING_PAUSE;
@@ -50,6 +51,10 @@ pub enum Change {
     RemoveGroup {
         id: u32,
     },
+    /// Takes out what an import added.
+    TakeOut(Added),
+    /// Puts it in again.
+    PutIn(Box<Taken>),
 }
 
 impl Change {
@@ -63,7 +68,10 @@ impl Change {
             | Change::On { id, .. }
             | Change::Remove { id } => Some(*id),
             Change::Restore { snippet, .. } => Some(snippet.id),
-            Change::RestoreGroup { .. } | Change::RemoveGroup { .. } => None,
+            Change::RestoreGroup { .. }
+            | Change::RemoveGroup { .. }
+            | Change::TakeOut(_)
+            | Change::PutIn(_) => None,
         }
     }
 
@@ -121,6 +129,8 @@ impl Change {
                 let (at, group, members) = lib.remove_group(id)?;
                 Change::RestoreGroup { at, group, members }
             }
+            Change::TakeOut(added) => Change::PutIn(Box::new(transfer::take_out(lib, &added))),
+            Change::PutIn(taken) => Change::TakeOut(transfer::put_in(lib, *taken)),
         })
     }
 }

@@ -33,6 +33,16 @@ pub enum Kind {
     Other,
 }
 
+impl Kind {
+    /// Whether it holds something that can be changed.
+    pub fn opens(self) -> bool {
+        matches!(
+            self,
+            Kind::Date | Kind::Snippet | Kind::Blank | Kind::Choice
+        )
+    }
+}
+
 fn kind(piece: &Piece) -> Kind {
     match piece {
         Piece::Date(_) => Kind::Date,
