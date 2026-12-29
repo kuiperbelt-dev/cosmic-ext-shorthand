@@ -29,7 +29,15 @@ If you'd rather not add it, download the `.deb` from the [releases page](https:/
 sudo apt install ./cosmic-ext-shorthand_*_amd64.deb
 ```
 
-It's for the COSMIC desktop on Pop!_OS, Ubuntu 24.04 or newer, and Debian 13, on 64-bit Intel and AMD processors.
+On Fedora:
+
+```sh
+sudo curl -Lo /etc/yum.repos.d/kuiperbelt.repo \
+  https://dnf.kuiperbelt.dev/kuiperbelt.repo
+sudo dnf install cosmic-ext-shorthand
+```
+
+It's for the COSMIC desktop on Pop!_OS, Ubuntu 24.04 or newer, Debian 13, and Fedora 44 and 45, on 64-bit Intel and AMD processors.
 
 If you use [Prattle](https://github.com/kuiperbelt-dev/cosmic-ext-prattle), you need version 0.2.4 or newer of it.
 
