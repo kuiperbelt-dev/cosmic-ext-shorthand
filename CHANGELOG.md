@@ -1,5 +1,9 @@
 # Shorthand changelog
 
+## 0.2.1 (2026-12-29)
+
+- Characters can open at the text cursor, and put emoji into the text, while Shorthand is running.
+
 ## 0.2.0 (2026-12-28)
 
 - Backspace right after a snippet went in brings the abbreviation back.

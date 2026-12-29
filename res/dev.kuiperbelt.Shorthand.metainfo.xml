@@ -5,7 +5,7 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>Shorthand</name>
-  <summary>Text expander for the COSMIC™ desktop</summary>
+  <summary>Text expander: signatures, dates and whole replies from a few letters</summary>
   <developer id="io.github.prestonbrown">
     <name>Preston Brown</name>
   </developer>
@@ -48,6 +48,13 @@
     <binary>cosmic-ext-shorthand</binary>
   </provides>
   <releases>
+    <release version="0.2.1" date="2026-12-29">
+      <description>
+        <ul>
+          <li>Characters can open at the text cursor, and put emoji into the text, while Shorthand is running</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-28">
       <description>
         <ul>

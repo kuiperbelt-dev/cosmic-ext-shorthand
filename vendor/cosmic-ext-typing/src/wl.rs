@@ -501,6 +501,29 @@ impl Desktop {
         self.method.is_some()
     }
 
+    /// Stops being the input method. On return the desktop has let go, so another program can be it.
+    pub fn leave_seat(&mut self) -> io::Result<()> {
+        if let Some(g) = self.grab.take() {
+            grab::give_back(&self.conn, &g).map_err(other)?;
+            self.mods_sync = None;
+            // Keys that were on their way have to be passed on, and COSMIC takes them only from the input method.
+            self.roundtrip()?;
+            self.wl.engine.drain();
+            self.obey(|_, _, _| {}, |_| {})?;
+        }
+        if let Some(method) = self.method.take() {
+            method.destroy();
+            self.roundtrip()?;
+        }
+        (self.wl.said, self.wl.field, self.wl.hold) = Default::default();
+        // What is let go from here on is not heard of.
+        self.wl.down.clear();
+        (self.wl.mods, self.wl.held_before) = Default::default();
+        self.wl.engine.forget();
+        self.wl.update_engine();
+        Ok(())
+    }
+
     /// The desktop ended the connection because this program did something wrong.
     pub fn is_at_fault(&self) -> bool {
         self.conn.protocol_error().is_some()

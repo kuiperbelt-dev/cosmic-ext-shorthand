@@ -16,6 +16,9 @@ let go.
 
 ## What to know
 
+- COSMIC lets one program be the input method. An app that needs to be it for a moment, such as an emoji picker at the
+  text cursor, asks with `Lend`. Snippets and holds rest until it gives the place back, its connection closes, or two
+  minutes are over.
 - With snippets on, every key press passes through the service. It writes none down, and keeps
   the end of the text in memory, as long as the longest abbreviation. In password fields it keeps nothing.
 - An app hears that one of its abbreviations was typed, and whether a space, a letter or an opening bracket is before the

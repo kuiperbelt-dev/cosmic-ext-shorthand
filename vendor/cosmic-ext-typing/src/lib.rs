@@ -15,7 +15,7 @@ mod type_out;
 mod wl;
 
 /// This copy of the service. A higher number takes over from a lower one: raise it with every change to the program.
-pub const COPY: u32 = 6;
+pub const COPY: u32 = 8;
 
 pub(crate) fn log(text: impl std::fmt::Display) {
     let s = std::time::SystemTime::now()
