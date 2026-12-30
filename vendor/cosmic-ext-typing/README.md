@@ -9,6 +9,8 @@ let go.
 ## Use it in an app
 
 - Ship the program `typing` in the app's own folder, such as `/usr/lib/<app>/typing`.
+- It writes to the system log as `cosmic-ext-typing`. The app needs the shared logging crate in
+  `vendor/cosmic-ext-parts/log`.
 - `client::Client::open` connects to the running service and starts the shipped one if there is none. If the running one
   is older, it makes room at the next quiet moment.
 - `proto.rs` has all requests and events: one JSON object per line.

@@ -32,7 +32,7 @@ use crate::editor::{self, Changed, Editor};
 use crate::help::Drawer;
 use crate::journal::{Change, Journal};
 use crate::settings::Config;
-use crate::{clock, dialogs, fl, keys, view};
+use crate::{dialogs, fl, keys, view};
 
 /// The width at which the list and the editor are still useful beside a drawer.
 pub const BESIDE_DRAWER: f32 = 740.0;
@@ -353,10 +353,6 @@ pub struct App {
     pub box_width: Rc<Cell<f32>>,
 }
 
-fn log(text: &str) {
-    say!("{} {text}", clock());
-}
-
 fn after(wait: Duration, m: Message) -> Task<Message> {
     cosmic::task::future(async move {
         tokio::time::sleep(wait).await;
@@ -474,7 +470,9 @@ impl App {
                 ensure_serving(&self.lib, &self.config);
             }
             Err(e) => {
-                log(&format!("the snippets could not be saved: {:?}", e.kind()));
+                if !self.save_failed {
+                    cosmic_ext_log::error!("snippets-save-failed", "The snippets could not be saved: {:?}", e.kind());
+                }
                 self.save_failed = true;
             }
         }
@@ -830,7 +828,7 @@ impl App {
         let from = match read {
             Ok(from) => from,
             Err(problem) => {
-                log(&format!("nothing was imported: {problem:?}"));
+                cosmic_ext_log::error!("import-failed", "Nothing was imported: {problem:?}");
                 return self.toast(match problem {
                     Problem::Damaged => fl!("toast-import-other"),
                     Problem::Newer => fl!("toast-import-newer"),
@@ -1202,8 +1200,8 @@ impl App {
                 fl!("toast-shortcut-set")
             }
             other => {
-                if let Some(Err(e)) = other {
-                    log(&format!("the shortcut was not set: {e}"));
+                if let Some(Err(_)) = other {
+                    cosmic_ext_log::error!("shortcut-change-failed", "The shortcut was not set");
                 }
                 fl!("toast-shortcut-failed")
             }
@@ -1548,7 +1546,7 @@ impl App {
         if height <= 0.0 {
             return Task::none();
         }
-        let line = view::BOX_TOP + self.editor.height_to_cursor(self.box_width.get());
+        let line = view::box_top() + self.editor.height_to_cursor(self.box_width.get());
         let top = (line - crate::chips::LINE - crate::chips::PAD).max(0.0);
         let bottom = line + crate::chips::PAD;
         let to = if top < offset {
@@ -1865,10 +1863,10 @@ impl App {
             }
             Message::ShortcutOff => {
                 if let Some(p) = paths()
-                    && let Err(e) =
+                    && let Err(_) =
                         keys::switch_off(&p, &keys::command(), &self.config.shortcut_receipt)
                 {
-                    log(&format!("the shortcut was not removed: {e}"));
+                    cosmic_ext_log::error!("shortcut-change-failed", "The shortcut was not removed");
                 }
                 self.config.shortcut_receipt.clear();
                 self.shortcut = shortcut_state();
@@ -1972,7 +1970,7 @@ impl cosmic::Application for App {
                 Err(Problem::Newer) => "a newer version wrote it",
                 _ => "it cannot be read",
             };
-            log(&format!("the snippet file is left alone: {why}"));
+            cosmic_ext_log::warning!("snippet-file-locked", "The snippet file is left alone: {why}");
         }
         let damaged = opened
             .set_aside

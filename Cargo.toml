@@ -1,6 +1,6 @@
 [package]
 name = "cosmic-ext-shorthand"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Text snippets for the COSMIC desktop"
@@ -17,6 +17,7 @@ ashpd = { version = "0.14", default-features = false }
 shorthand-core = { path = "crates/shorthand-core" }
 # Menus, drawer, sidebar, search box and empty page, the same in every app (vendor/README.md).
 cosmic-ext-parts = { path = "vendor/cosmic-ext-parts" }
+cosmic-ext-log = { path = "vendor/cosmic-ext-parts/log" }
 cosmic-keylabel = { path = "crates/cosmic-keylabel" }
 cosmic-shortcuts = { path = "crates/cosmic-shortcuts" }
 # The service that watches typing and puts text into other programs (tools/sync-typing.sh).

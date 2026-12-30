@@ -15,18 +15,4 @@ mod type_out;
 mod wl;
 
 /// This copy of the service. A higher number takes over from a lower one: raise it with every change to the program.
-pub const COPY: u32 = 8;
-
-pub(crate) fn log(text: impl std::fmt::Display) {
-    let s = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default();
-    let day = s.as_secs() % 86_400;
-    eprintln!(
-        "{:02}:{:02}:{:02}.{:03}Z typing: {text}",
-        day / 3600,
-        day / 60 % 60,
-        day % 60,
-        s.subsec_millis()
-    );
-}
+pub const COPY: u32 = 9;

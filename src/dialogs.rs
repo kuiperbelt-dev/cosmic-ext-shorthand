@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use cosmic::iced::widget::text_editor;
 use cosmic::iced::{Alignment, Border, Length, Padding, window};
+use cosmic::theme::spacing;
 use cosmic::widget::{self, button, column, container, row, text};
 use cosmic::{Element, theme};
 use shorthand_core::{Blank, DateFormat, Dated, Dates, Piece, Shift, Unit};
@@ -11,7 +12,10 @@ use shorthand_core::{Blank, DateFormat, Dated, Dates, Piece, Shift, Unit};
 use crate::app::{App, Message};
 use crate::editor::title;
 use crate::fl;
-use crate::view::{GAP, ROW_GAP, box_style, caption, field_style, labeled, one, pill, plain_style};
+use crate::view::{
+    box_style, caption, field_style, gap, labeled, one, pill, plain_style, row_gap, row_h,
+    switch_button,
+};
 
 /// The words to choose from, as written one on each line. Empty lines are dropped.
 pub fn lines_of(text: &str) -> Vec<String> {
@@ -134,14 +138,16 @@ fn date_row<'a>(dates: &Dates, format: DateFormat, chosen: DateFormat) -> Elemen
         }),
     );
     let line = row::with_capacity(3)
-        .spacing(12)
+        .spacing(spacing().space_xs)
+        .height(Length::Fill)
         .align_y(Alignment::Center)
         .push(dot)
         .push(text::body(label).width(Length::Fill))
         .push_maybe(extra.map(caption));
     button::custom(line)
-        .padding([8, 8])
+        .padding([0, spacing().space_xxs])
         .width(Length::Fill)
+        .height(Length::Fixed(row_h(20.0)))
         .class(plain_style(on))
         .on_press(Message::DateChoice(format))
         .into()
@@ -162,19 +168,21 @@ fn snippet_dialog<'a>(
         .map(|s| {
             let on = chosen == Some(s.id);
             let line = row::with_capacity(2)
-                .spacing(GAP)
+                .spacing(gap())
+                .height(Length::Fill)
                 .align_y(Alignment::Center)
                 .push(one(text::body(title(&app.lib, s, &app.dates))).width(Length::Fill))
                 .push_maybe((!s.abbreviation.is_empty()).then(|| pill(&s.abbreviation, on)));
             button::custom(line)
-                .padding([8, 8])
+                .padding([0, spacing().space_xxs])
                 .width(Length::Fill)
+                .height(Length::Fixed(row_h(20.0)))
                 .class(plain_style(on))
                 .on_press(Message::SnippetChoice(s.id))
                 .into()
         })
         .collect();
-    let mut body = column::with_capacity(2).spacing(12);
+    let mut body = column::with_capacity(2).spacing(spacing().space_xs);
     if app.offered("").len() > SEARCH_ABOVE {
         body = body.push(
             widget::search_input(fl!("search-snippets"), query)
@@ -194,10 +202,10 @@ fn snippet_dialog<'a>(
         // The dialog stays inside a low window.
         let most = (app.window.1 - 250.0).clamp(120.0, 300.0);
         let list = column::with_children(rows)
-            .spacing(ROW_GAP)
+            .spacing(row_gap())
             // Clear of the scrollbar.
             .padding(Padding {
-                right: 12.0,
+                right: f32::from(spacing().space_xs),
                 ..Padding::ZERO
             });
         body.push(container(widget::scrollable(list).id(app.offered_id.clone())).max_height(most))
@@ -248,7 +256,7 @@ pub fn view<'a>(app: &'a App, d: &'a Dialog) -> Element<'a, Message> {
                 widget::dropdown::popup_dropdown(names, at, on, parent, Message::Surface, |m| m)
             };
             let mut distance = row::with_capacity(3)
-                .spacing(GAP)
+                .spacing(gap())
                 .align_y(Alignment::Center)
                 .push(list(&app.when_names, at, Message::DateWhen));
             if *when != When::Today {
@@ -268,7 +276,7 @@ pub fn view<'a>(app: &'a App, d: &'a Dialog) -> Element<'a, Message> {
                 .title(fl!("date-title"))
                 .control(
                     column::with_capacity(2)
-                        .spacing(12)
+                        .spacing(spacing().space_xs)
                         .push(distance)
                         .push(column::with_children(rows)),
                 )
@@ -287,15 +295,14 @@ pub fn view<'a>(app: &'a App, d: &'a Dialog) -> Element<'a, Message> {
                 .on_input(Message::BlankDefault)
                 .on_submit(|_| Message::DialogOk)
                 .style(field_style(false));
-            // A button around the switch takes the keyboard, which the switch cannot.
-            let switch =
-                button::custom(widget::toggler(blank.lines).on_toggle(Message::BlankLines))
-                    .id(app.lines_id.clone())
-                    .padding(4)
-                    .class(plain_style(false))
-                    .on_press(Message::BlankLines(!blank.lines));
+            let switch = switch_button(
+                blank.lines,
+                app.lines_id.clone(),
+                Message::BlankLines(!blank.lines),
+                Message::BlankLines,
+            );
             let several = row::with_capacity(2)
-                .spacing(GAP)
+                .spacing(gap())
                 .align_y(Alignment::Center)
                 .push(text::body(fl!("blank-lines")).width(Length::Fill))
                 .push(switch);
@@ -303,7 +310,7 @@ pub fn view<'a>(app: &'a App, d: &'a Dialog) -> Element<'a, Message> {
                 .title(fl!("blank-title"))
                 .control(
                     column::with_capacity(3)
-                        .spacing(12)
+                        .spacing(spacing().space_xs)
                         .push(labeled(fl!("blank-name"), name_field(app, name)))
                         .push(labeled(fl!("blank-default"), default))
                         .push(several),
@@ -322,7 +329,7 @@ pub fn view<'a>(app: &'a App, d: &'a Dialog) -> Element<'a, Message> {
                 .id(app.choices_id.clone())
                 .on_action(Message::ChoiceEdit)
                 .size(14)
-                .padding(12)
+                .padding(spacing().space_xs)
                 .style(box_style)
                 // The dialog stays inside a low window.
                 .height(Length::Fixed((app.window.1 - 310.0).clamp(72.0, 120.0)));
@@ -330,7 +337,7 @@ pub fn view<'a>(app: &'a App, d: &'a Dialog) -> Element<'a, Message> {
                 .title(fl!("choice-title"))
                 .control(
                     column::with_capacity(2)
-                        .spacing(12)
+                        .spacing(spacing().space_xs)
                         .push(labeled(fl!("group-name"), name_field(app, name)))
                         .push(labeled(fl!("choice-lines"), list)),
                 )

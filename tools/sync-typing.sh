@@ -12,6 +12,8 @@ new=$(mktemp -d)
 trap 'rm -rf "$new"' EXIT
 git -C "$from" archive HEAD Cargo.toml LICENSE README.md rustfmt.toml src | tar -x -C "$new"
 echo "cosmic-ext-typing $commit" > "$new/SOURCE"
+# Here the logging crate is part of the app's copy of the shared parts.
+sed -i 's|path = "vendor/cosmic-ext-log"|path = "../cosmic-ext-parts/log"|' "$new/Cargo.toml"
 if [ -n "$check" ]; then
     diff -r "$new" "$to" && echo "current: $commit"
     exit

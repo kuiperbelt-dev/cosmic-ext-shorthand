@@ -5,7 +5,7 @@ use cosmic::dialog::file_chooser::{self, FileFilter};
 use shorthand_core::Library;
 use shorthand_core::store::{self, Problem};
 
-use crate::{clock, fl};
+use crate::fl;
 
 fn json() -> FileFilter {
     FileFilter::new("JSON").glob("*.json")
@@ -25,8 +25,8 @@ pub async fn export(suggested: String, library: Library) -> Option<bool> {
         Err(file_chooser::Error::Save(ashpd::Error::Response(ResponseError::Cancelled))) => {
             return None;
         }
-        Err(e) => {
-            say!("{} no file chooser: {e}", clock());
+        Err(_) => {
+            cosmic_ext_log::error!("file-chooser-failed", "No file chooser could be opened");
             None
         }
     };
@@ -35,7 +35,7 @@ pub async fn export(suggested: String, library: Library) -> Option<bool> {
     };
     let written = tokio::task::spawn_blocking(move || {
         store::save(&path, &library).inspect_err(|e| {
-            say!("{} the export could not be saved: {:?}", clock(), e.kind());
+            cosmic_ext_log::error!("export-failed", "The export could not be saved: {:?}", e.kind());
         })
     });
     Some(matches!(written.await, Ok(Ok(()))))
@@ -52,8 +52,8 @@ pub async fn import() -> Option<Result<Library, Problem>> {
     let path = match asked {
         Ok(r) => r.url().to_file_path().ok(),
         Err(file_chooser::Error::Cancelled) => return None,
-        Err(e) => {
-            say!("{} no file chooser: {e}", clock());
+        Err(_) => {
+            cosmic_ext_log::error!("file-chooser-failed", "No file chooser could be opened");
             None
         }
     };

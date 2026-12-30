@@ -3,8 +3,6 @@
 
 #![cfg_attr(not(test), warn(clippy::print_stderr, clippy::print_stdout))]
 
-#[macro_use]
-mod say;
 pub mod app;
 mod chips;
 pub mod clip;
@@ -25,25 +23,9 @@ mod view;
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const APP_ID: &str = "dev.kuiperbelt.Shorthand";
 pub const NAME: &str = "cosmic-ext-shorthand";
-
-/// UTC time of day with milliseconds, for log lines. They never hold snippets, abbreviations or typed text.
-pub fn clock() -> String {
-    let t = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    let s = t.as_secs() % 86_400;
-    format!(
-        "{:02}:{:02}:{:02}.{:03}",
-        s / 3600,
-        s / 60 % 60,
-        s % 60,
-        t.subsec_millis()
-    )
-}
 
 /// A folder named by the desktop's variable, or the usual one under home.
 fn xdg(var: &str, usual: &str) -> Option<PathBuf> {
@@ -94,7 +76,7 @@ pub fn start(args: &[&str]) -> bool {
             true
         }
         Err(e) => {
-            say!("{} could not start: {e}", clock());
+            cosmic_ext_log::error!("start-failed", "A second Shorthand program could not be started: {:?}", e.kind());
             false
         }
     }

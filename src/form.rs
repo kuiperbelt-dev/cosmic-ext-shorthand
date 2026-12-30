@@ -5,6 +5,7 @@ use cosmic::iced::keyboard::{Key, key::Named};
 use cosmic::iced::widget::text_editor::{self, Action, Binding, Content, KeyPress};
 use cosmic::iced::widget::{operation, rich_text, scrollable, span};
 use cosmic::iced::{Alignment, Background, Border, Length};
+use cosmic::theme::spacing;
 use cosmic::widget::{self, button, column, container, row, text};
 use cosmic::{Element, Theme, theme};
 use shorthand_core::render::{Answers, Shown, preview};
@@ -16,17 +17,32 @@ use crate::view::{box_style, one};
 
 /// The height the fields and the preview may take before they scroll.
 const MOST_HEIGHT: f32 = 480.0;
-/// What the title, the buttons and the margins take, with some room below.
-const AROUND_FIELDS: f32 = 168.0;
 /// The id of the popup's one scrolling area, the list's and the form's alike: a form that takes the list's place gets
 /// the list's widget state, and with it the list's id.
 pub const SCROLL: &str = "shorthand-popup-scroll";
-/// About what one field takes, to scroll to the one that gets the keyboard.
-const FIELD_HEIGHT: f32 = 66.0;
+/// A one-line box: its line of text and the padding the theme gives it.
+fn line_box() -> f32 {
+    20.0 + 2.0 * f32::from(spacing().space_xxs)
+}
+
 /// The box of a blank that takes several lines: four of them.
-const BOX_HEIGHT: f32 = 90.0;
-/// What a one-line box takes of `FIELD_HEIGHT`.
-const LINE_HEIGHT: f32 = 32.0;
+fn lines_box() -> f32 {
+    4.0 * 18.2 + 2.0 * f32::from(spacing().space_xxs)
+}
+
+/// About what one field takes, its name and the space below it included, to scroll to the one that gets the
+/// keyboard.
+fn field_height() -> f32 {
+    let s = spacing();
+    17.0 + f32::from(s.space_xxxs) + line_box() + f32::from(s.space_xs)
+}
+
+/// What the title, the buttons and the margins take, with some room below.
+fn around_fields() -> f32 {
+    let s = spacing();
+    let gaps = 2.0 * f32::from(s.space_s) + 3.0 * f32::from(s.space_m);
+    32.0 + f32::from(s.space_l) + gaps
+}
 
 #[derive(Clone, Debug)]
 pub enum Msg {
@@ -191,8 +207,8 @@ impl Form {
                 .on_action(move |a| Msg::Edited(at, a))
                 .key_binding(box_keys)
                 .size(14)
-                .padding([8, 12])
-                .height(Length::Fixed(BOX_HEIGHT))
+                .padding([spacing().space_xxs, spacing().space_xs])
+                .height(Length::Fixed(lines_box()))
                 .style(box_style)
                 .into()
         } else if field.of.is_empty() {
@@ -204,20 +220,15 @@ impl Form {
         } else {
             let words = field.of.iter().enumerate().map(|(i, word)| {
                 let chosen = word == answer;
-                let class = if chosen {
-                    theme::Button::Suggested
+                let choice = if chosen {
+                    button::suggested(word.as_str())
                 } else {
-                    theme::Button::Standard
+                    button::standard(word.as_str())
                 };
-                button::custom(text::body(word.as_str()))
-                    .padding([6, 16])
-                    .class(class)
-                    .selected(chosen)
-                    .on_press(Msg::Picked(at, i))
-                    .into()
+                choice.on_press(Msg::Picked(at, i)).into()
             });
             row::with_children(words.collect::<Vec<_>>())
-                .spacing(8)
+                .spacing(spacing().space_xxs)
                 .wrap()
                 .into()
         };
@@ -227,7 +238,7 @@ impl Form {
             name = name.class(theme::Text::Accent).font(cosmic::font::bold());
         }
         column::with_capacity(2)
-            .spacing(4)
+            .spacing(spacing().space_xxxs)
             .push(name)
             .push(control)
             .into()
@@ -251,7 +262,7 @@ impl Form {
             .width(Length::Fill)
             .on_link_click(|()| Msg::Insert);
         container(words)
-            .padding(12)
+            .padding(spacing().space_xs)
             .width(Length::Fill)
             .class(theme::Container::custom(|t: &Theme| {
                 let c = t.cosmic();
@@ -274,13 +285,13 @@ impl Form {
         dates: &Dates,
         screen: Option<f32>,
     ) -> Element<'a, Msg> {
-        let mut fields = column::with_capacity(self.fields.len() + 1).spacing(12);
+        let mut fields = column::with_capacity(self.fields.len() + 1).spacing(spacing().space_xs);
         for (at, field) in self.fields.iter().enumerate() {
             fields = fields.push(self.field(at, field));
         }
         fields = fields.push(
             column::with_capacity(2)
-                .spacing(4)
+                .spacing(spacing().space_xxxs)
                 .push(text::caption(fl!("preview")))
                 .push(self.preview(library, dates)),
         );
@@ -290,7 +301,7 @@ impl Form {
             .any(Option::is_some)
             .then(|| key_hint("Ctrl+Enter", fl!("key-insert")));
         let buttons = row::with_capacity(4)
-            .spacing(8)
+            .spacing(spacing().space_xxs)
             .align_y(Alignment::Center)
             .push_maybe(hint)
             .push(widget::space::horizontal().width(Length::Fill))
@@ -298,11 +309,11 @@ impl Form {
             .push(button::suggested(fl!("insert")).on_press(Msg::Insert));
         // Inside the scrolling area, which cuts off what stands out of it: the outline of a field, and the scroll bar at the
         // right.
-        let margin = [0, 16];
+        let margin = [0, spacing().space_s];
         let title = one(text::title3(title(library, &self.snippet, dates))).width(Length::Fill);
         column::with_capacity(3)
-            .spacing(20)
-            .padding([16, 0])
+            .spacing(spacing().space_m)
+            .padding([spacing().space_s, 0])
             .push(container(title).padding(margin))
             .push(
                 container(
@@ -318,16 +329,16 @@ impl Form {
 /// The height the fields may take on a screen of this height. The popup begins a fifth of the way down.
 fn most(screen: Option<f32>) -> f32 {
     screen.map_or(MOST_HEIGHT, |h| {
-        (h * 0.8 - AROUND_FIELDS).clamp(FIELD_HEIGHT, MOST_HEIGHT)
+        (h * 0.8 - around_fields()).clamp(field_height(), MOST_HEIGHT)
     })
 }
 
 /// About what this field takes with the space below it.
 fn height(field: &Field) -> f32 {
     if field.lines {
-        FIELD_HEIGHT - LINE_HEIGHT + BOX_HEIGHT
+        field_height() - line_box() + lines_box()
     } else {
-        FIELD_HEIGHT
+        field_height()
     }
 }
 
@@ -343,7 +354,7 @@ fn box_keys<M>(press: KeyPress) -> Option<Binding<M>> {
 /// A key and what it does.
 pub fn key_hint<'a, M: 'a>(key: &'static str, what: String) -> Element<'a, M> {
     row::with_capacity(2)
-        .spacing(6)
+        .spacing(spacing().space_xxs)
         .push(text::caption(key).font(cosmic::font::semibold()))
         .push(text::caption(what))
         .into()

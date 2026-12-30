@@ -16,7 +16,7 @@ use shorthand_core::render::{Answers, render};
 use shorthand_core::{Dates, Library, store};
 
 use crate::settings::Config;
-use crate::{claim, clip, clock, popup};
+use crate::{claim, clip, popup};
 
 /// The wait after the service could not be reached, doubled each time up to the longest.
 const AGAIN: Duration = Duration::from_millis(500);
@@ -126,9 +126,9 @@ fn renew() {
         return;
     };
     if program.is_file() {
-        say!("{} updated; starting again", clock());
+        cosmic_ext_log::debug!("updated", "Updated; starting again");
         let e = std::process::Command::new(program).arg("serve").exec();
-        say!("{} the update does not start: {e}", clock());
+        cosmic_ext_log::warning!("update-not-started", "The updated program does not start: {:?}", e.kind());
     }
 }
 
@@ -190,8 +190,8 @@ fn serve(file: &Path) -> ControlFlow<()> {
     let (tx, rx) = mpsc::channel();
     let _watcher = match watch(file, tx.clone()) {
         Ok(w) => w,
-        Err(e) => {
-            say!("{} the snippet file cannot be watched: {e}", clock());
+        Err(_) => {
+            cosmic_ext_log::error!("watch-failed", "The snippet file cannot be watched, so no abbreviation expands");
             return ControlFlow::Break(());
         }
     };
@@ -200,12 +200,16 @@ fn serve(file: &Path) -> ControlFlow<()> {
     let mut library = store::read(file).unwrap_or_default();
     let mut again = AGAIN;
     let mut connection = 0;
+    let mut missing = false;
     while !offered(&library).is_empty() {
         if !desktop_there() {
             return ControlFlow::Break(());
         }
         match Client::open(&program) {
             Ok((client, lines)) => {
+                if std::mem::take(&mut missing) {
+                    cosmic_ext_log::info!("typing-service-back", "The typing service answers again");
+                }
                 again = AGAIN;
                 connection += 1;
                 let (to, number) = (tx.clone(), connection);
@@ -221,11 +225,13 @@ fn serve(file: &Path) -> ControlFlow<()> {
                     break;
                 }
                 if desktop_there() {
-                    say!("{} the typing service ended; connecting again", clock());
+                    cosmic_ext_log::warning!("typing-service-lost", "The typing service ended; connecting again");
                 }
             }
             Err(e) => {
-                say!("{} no typing service: {e}", clock());
+                if !std::mem::replace(&mut missing, true) {
+                    cosmic_ext_log::warning!("typing-service-missing", "No typing service, trying again: {:?}", e.kind());
+                }
                 pause(again)?;
                 again = (again * 2).min(AGAIN_MOST);
                 library = store::read(file).unwrap_or(library);

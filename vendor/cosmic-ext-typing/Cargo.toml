@@ -8,6 +8,8 @@ description = "Puts text into other programs on the COSMIC desktop, for several 
 publish = false
 
 [dependencies]
+# Lines for the system log. tools/sync-typing.sh of an app points this at the app's own copy of the shared parts.
+cosmic-ext-log = { path = "../cosmic-ext-parts/log" }
 cosmic-protocols = { git = "https://github.com/pop-os/cosmic-protocols", default-features = false, features = ["client"] }
 libc = "0.2"
 rustix = { version = "1", features = ["event", "fs", "net", "process"] }

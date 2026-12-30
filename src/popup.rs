@@ -19,9 +19,10 @@ use cosmic::iced::platform_specific::shell::commands::layer_surface::{
 };
 use cosmic::iced::widget::operation;
 use cosmic::iced::{
-    Alignment, Background, Border, Color, Event, Length, Limits, Padding, Shadow, Subscription,
-    Vector, event, window,
+    Alignment, Background, Border, Color, Event, Length, Limits, Shadow, Subscription, Vector,
+    event, window,
 };
+use cosmic::theme::spacing;
 use cosmic::widget::{self, button, column, container, icon, row, text};
 use cosmic::{Element, Theme, theme};
 use cosmic_ext_typing::client::Client;
@@ -32,15 +33,18 @@ use shorthand_core::search::search;
 use shorthand_core::{Dates, Library, Snippet, store};
 
 use crate::form::{self, Form, key_hint};
-use crate::view::{line, title_key};
-use crate::{clip, clock, fl, recent};
+use crate::view::{line, row_gap, row_h, title_key};
+use crate::{clip, fl, recent};
 
 const WIDTH: f32 = 560.0;
 /// The argument that opens the form for a typed abbreviation.
 pub const FILL: &str = "fill";
 /// Rows seen at once; the rest scrolls.
 const ROWS: usize = 6;
-const ROW_H: f32 = 52.0;
+/// A result's two lines: its title and the text under it.
+fn result_h() -> f32 {
+    row_h(36.0)
+}
 /// How long the service may take to say what has the focus, and to insert.
 const PATIENCE: Duration = Duration::from_secs(2);
 /// A program that just got the keyboard back may drop text that comes at once; a terminal does.
@@ -123,7 +127,7 @@ impl Service {
             outcome = self.outcome(Ask::Type { text, window, back });
         }
         if outcome != Outcome::Done {
-            say!("{} the text was not inserted: {outcome:?}", clock());
+            cosmic_ext_log::warning!("insert-failed", "The text was not inserted: {outcome:?}");
         }
         outcome == Outcome::Done
     }
@@ -309,7 +313,7 @@ impl Popup {
     }
 
     fn scroll(&self) -> Task<Message> {
-        let y = self.at.saturating_sub(ROWS - 1) as f32 * (ROW_H + 2.0);
+        let y = self.at.saturating_sub(ROWS - 1) as f32 * (result_h() + row_gap());
         operation::scroll_to(
             self.rows.clone(),
             cosmic::iced::widget::scrollable::AbsoluteOffset {
@@ -332,7 +336,7 @@ impl Popup {
                 .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
         };
         let pill = container(one(text::caption(s.abbreviation.clone())))
-            .padding([2, 6])
+            .padding([2, spacing().space_xxs])
             .center_x(Length::Fixed(72.0))
             .class(theme::Container::custom(move |t| {
                 let c = t.cosmic();
@@ -354,15 +358,15 @@ impl Popup {
             .push(line(&title, 14.0, cosmic::font::semibold()))
             .push_maybe((!rest.is_empty()).then(|| line(&rest, 12.0, cosmic::font::default())));
         let content = row::with_capacity(2)
-            .spacing(12)
+            .spacing(spacing().space_xs)
             .height(Length::Fill)
             .align_y(Alignment::Center)
             .push(pill)
             .push(words.width(Length::Fill));
         button::custom(content)
-            .padding([0, 12])
+            .padding([0, spacing().space_xs])
             .width(Length::Fill)
-            .height(Length::Fixed(ROW_H))
+            .height(Length::Fixed(result_h()))
             .class(row_style(chosen))
             .on_press(Message::Choose(i))
             .into()
@@ -375,7 +379,7 @@ impl Popup {
         let found = self.found();
         let results: Element<'_, Message> = if found.is_empty() {
             container(text::body(fl!("no-results")))
-                .padding(16)
+                .padding(spacing().space_s)
                 .center_x(Length::Fill)
                 .into()
         } else {
@@ -384,27 +388,22 @@ impl Popup {
                 .enumerate()
                 .map(|(i, s)| self.result(i, s))
                 .collect();
-            let height = found.len().min(ROWS) as f32 * (ROW_H + 2.0);
-            widget::scrollable(column::with_children(rows).spacing(2))
+            let height = found.len().min(ROWS) as f32 * (result_h() + row_gap());
+            widget::scrollable(column::with_children(rows).spacing(row_gap()))
                 .id(self.rows.clone())
                 .height(Length::Fixed(height))
                 .into()
         };
         let keys = row::with_capacity(5)
-            .spacing(20)
-            .padding(Padding {
-                top: 2.0,
-                bottom: 2.0,
-                left: 12.0,
-                right: 12.0,
-            })
+            .spacing(spacing().space_s)
+            .padding([0, spacing().space_xs])
             .push(key_hint("↑ ↓", fl!("key-choose")))
             .push(key_hint("Enter", fl!("key-insert")))
             .push(key_hint("Ctrl+E", fl!("key-edit")))
             .push(widget::space::horizontal().width(Length::Fill))
             .push(key_hint("Esc", fl!("key-close")));
         let body = column::with_capacity(4)
-            .spacing(8)
+            .spacing(spacing().space_xxs)
             .push(field)
             .push(results)
             .push(widget::divider::horizontal::default())
@@ -415,7 +414,7 @@ impl Popup {
 
 fn card(content: Element<'_, Message>) -> widget::Container<'_, Message, Theme> {
     container(content)
-        .padding(8)
+        .padding(spacing().space_xxs)
         .class(theme::Container::custom(|t| {
             let c = t.cosmic();
             container::Style {
@@ -646,13 +645,17 @@ impl cosmic::Application for Popup {
             && *note == id
         {
             let line = row::with_capacity(2)
-                .spacing(10)
+                .spacing(spacing().space_xs)
                 .align_y(Alignment::Center)
                 .push(icon::from_name("edit-paste-symbolic").size(16))
                 .push(text::body(words.as_str()));
-            return container(card(container(line).padding([4, 8]).into()))
-                .center(Length::Fill)
-                .into();
+            return container(card(
+                container(line)
+                    .padding([spacing().space_xxxs, spacing().space_xxs])
+                    .into(),
+            ))
+            .center(Length::Fill)
+            .into();
         }
         if self.surface != Some(id) {
             return widget::space::horizontal().into();
@@ -693,8 +696,8 @@ fn open(service: Option<Arc<Service>>, asked: Option<(u32, String)>) -> bool {
         .exit_on_close(false);
     match cosmic::app::run::<Popup>(settings, (service, asked)) {
         Ok(()) => true,
-        Err(e) => {
-            say!("{} the popup stopped: {e}", clock());
+        Err(_) => {
+            cosmic_ext_log::error!("popup-failed", "The search popup stopped with an error");
             false
         }
     }

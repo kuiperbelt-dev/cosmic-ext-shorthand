@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{NAME, clock, xdg};
+use crate::{NAME, xdg};
 
 const MOST: usize = 50;
 
@@ -44,6 +44,6 @@ pub fn used(id: u32) {
         .and_then(|()| std::fs::write(&new, text))
         .and_then(|()| std::fs::rename(&new, &path));
     if let Err(e) = written {
-        say!("{} the last used were not noted: {:?}", clock(), e.kind());
+        cosmic_ext_log::warning!("recent-save-failed", "The last used snippets could not be noted: {:?}", e.kind());
     }
 }

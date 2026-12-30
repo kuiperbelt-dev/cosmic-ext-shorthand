@@ -953,6 +953,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cosmic-ext-log"
+version = "0.1.0"
+
+[[package]]
 name = "cosmic-ext-new-id"
 version = "0.1.0"
 
@@ -966,9 +970,10 @@ dependencies = [
 
 [[package]]
 name = "cosmic-ext-shorthand"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "ashpd",
+ "cosmic-ext-log",
  "cosmic-ext-parts",
  "cosmic-ext-typing",
  "cosmic-keylabel",
@@ -992,6 +997,7 @@ dependencies = [
 name = "cosmic-ext-typing"
 version = "0.1.0"
 dependencies = [
+ "cosmic-ext-log",
  "cosmic-protocols",
  "libc",
  "rustix 1.1.6",

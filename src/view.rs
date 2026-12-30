@@ -7,6 +7,7 @@ use cosmic::iced::keyboard::{Key, key::Named};
 use cosmic::iced::widget::text_editor::Binding;
 use cosmic::iced::widget::{rich_text, span, text_editor};
 use cosmic::iced::{Alignment, Background, Border, Color, Length, Padding, Point, window};
+use cosmic::theme::spacing;
 use cosmic::widget::button::Style;
 use cosmic::widget::menu::{Item, ItemHeight, ItemWidth};
 use cosmic::widget::text_input::StyleSheet as _;
@@ -27,22 +28,38 @@ use crate::{chips, fl, tokens};
 const SIDEBAR_W: f32 = 200.0;
 const LIST_W: f32 = 300.0;
 const ABBREVIATION_W: f32 = 128.0;
-/// The switch with the room around it.
-const SWITCH_W: f32 = 56.0;
-pub const GAP: f32 = 8.0;
+const SWITCH_W: f32 = 48.0;
 const MENU_WIDTH: u16 = 280;
-/// An entry of a menu of our own, and the tallest such menu.
-const MENU_ROW_H: f32 = 32.0;
-const MENU_MOST: f32 = 300.0;
 const BOX_MIN: f32 = 128.0;
 /// The editor's width from which the name gets 200 px beside the abbreviation and the switch.
 const FIELDS_BESIDE: f32 = 530.0;
-/// A row of the list: with one line, and with the text under it.
-const ROW_H: f32 = 36.0;
-const ROW_TWO_H: f32 = 54.0;
-pub const ROW_GAP: f32 = 2.0;
+/// The gap between the panes and between things in a row.
+pub fn gap() -> f32 {
+    f32::from(spacing().space_xxs)
+}
+
+/// The gap between the rows of a list.
+pub fn row_gap() -> f32 {
+    f32::from(spacing().space_xxxs)
+}
+
+/// The tallest menu of our own.
+fn menu_most() -> f32 {
+    10.0 * f32::from(spacing().space_l)
+}
+
+/// The height of a row that can be clicked and holds lines of text this high.
+pub fn row_h(lines: f32) -> f32 {
+    f32::from(spacing().space_l).max(lines + 2.0 * gap())
+}
+
 /// Where the text box begins in the editor's pane: below the two fields and the line with "Insert".
-pub const BOX_TOP: f32 = 122.0;
+pub fn box_top() -> f32 {
+    let s = spacing();
+    // The captions' lines, a one-line box, and the gaps between them.
+    let field = 17.0 + f32::from(s.space_xxxs) + 20.0 + 2.0 * gap();
+    2.0 * f32::from(s.space_s) + field + f32::from(s.space_l) + gap()
+}
 
 fn muted(t: &Theme) -> cosmic::iced::widget::text::Style {
     let mut c: Color = t.current_container().on.into();
@@ -406,7 +423,7 @@ pub fn line<'a, M: 'a>(
 
 pub fn pill<'a>(abbreviation: &str, chosen: bool) -> widget::Container<'a, Message, Theme> {
     container(one(text::caption(abbreviation.to_string())))
-        .padding([2, 8])
+        .padding([2, spacing().space_xxs])
         .class(theme::Container::custom(move |t| {
             let c = t.cosmic();
             let under = if chosen {
@@ -443,18 +460,18 @@ fn item<'a>(app: &App, s: &Snippet) -> Element<'a, Message> {
         || too_short(s)
         || app.lib.holds_deleted(s.id);
     let top = row::with_capacity(4)
-        .spacing(GAP)
+        .spacing(gap())
         .align_y(Alignment::Center)
         .push(line(&title, 14.0, cosmic::font::semibold()).width(Length::Fill))
         .push_maybe(warns.then(warning_icon))
         .push_maybe((!s.on).then(|| caption(fl!("off"))))
         .push_maybe((!s.abbreviation.is_empty()).then(|| pill(&s.abbreviation, chosen)));
-    let content = column::with_capacity(2).spacing(2).push(top).push_maybe(
+    let content = column::with_capacity(2).push(top).push_maybe(
         (!rest.is_empty())
             .then(|| container(line(&rest, 12.0, cosmic::font::default())).class(faded())),
     );
     let row = button::custom(content)
-        .padding([8, 12])
+        .padding([spacing().space_xxs, spacing().space_xs])
         .width(Length::Fill)
         .height(Length::Fixed(height))
         .class(plain_style(chosen))
@@ -472,7 +489,7 @@ fn faded<'a>() -> theme::Container<'a> {
 }
 
 fn row_height(rest: &[Shown]) -> f32 {
-    if rest.is_empty() { ROW_H } else { ROW_TWO_H }
+    row_h(if rest.is_empty() { 20.0 } else { 38.0 })
 }
 
 /// Where the open snippet's row begins and ends in the list, the list's margin included.
@@ -481,9 +498,9 @@ pub fn row_place(app: &App) -> Option<(f32, f32)> {
     for s in app.listed() {
         let height = row_height(&title_and_rest(&app.lib, &app.dates, s).1);
         if app.open == Some(s.id) {
-            return Some((top, top + height + 2.0 * GAP));
+            return Some((top, top + height + 2.0 * gap()));
         }
-        top += height + ROW_GAP;
+        top += height + row_gap();
     }
     None
 }
@@ -497,13 +514,13 @@ fn list(app: &App, width: Length) -> Element<'_, Message> {
             fl!("no-results")
         };
         container(caption(words))
-            .padding(GAP * 2.0)
+            .padding(spacing().space_s)
             .center_x(Length::Fill)
             .into()
     } else {
         let items: Vec<Element<'_, Message>> = listed.iter().map(|s| item(app, s)).collect();
-        let rows = column::with_children(items).spacing(ROW_GAP);
-        widget::scrollable(container(rows).padding(GAP))
+        let rows = column::with_children(items).spacing(row_gap());
+        widget::scrollable(container(rows).padding(gap()))
             .id(app.list_id.clone())
             .on_scroll(|v| Message::ListScrolled(v.absolute_offset().y, v.bounds().height))
             .height(Length::Fill)
@@ -511,7 +528,12 @@ fn list(app: &App, width: Length) -> Element<'_, Message> {
     };
     let mut c = column::with_capacity(3);
     if app.search_form() == search::Form::Line {
-        c = c.push(container(search_box(app, search::Form::Line)).padding([GAP, GAP, 0.0, GAP]));
+        c = c.push(container(search_box(app, search::Form::Line)).padding([
+            gap(),
+            gap(),
+            0.0,
+            gap(),
+        ]));
     }
     let group = app.group.and_then(|id| app.lib.group(id));
     let title = if app.query.trim().is_empty() {
@@ -522,10 +544,10 @@ fn list(app: &App, width: Length) -> Element<'_, Message> {
     let new = list_head::new_button(fl!("new"), Some(Message::Menu(MenuAction::New)));
     // The title stands over the rows' words.
     c = c.push(container(list_head::view(title, Some(new))).padding([
-        GAP,
-        GAP,
+        gap(),
+        gap(),
         0.0,
-        2.0 * GAP + 4.0,
+        2.0 * gap() + row_gap(),
     ]));
     pane(c.push(cosmic_ext_parts::named::alone(body)))
         .width(width)
@@ -538,7 +560,7 @@ pub fn labeled<'a>(
     control: impl Into<Element<'a, Message>>,
 ) -> widget::Column<'a, Message, Theme> {
     column::with_capacity(2)
-        .spacing(4)
+        .spacing(spacing().space_xxxs)
         .push(caption(label))
         .push(control.into())
 }
@@ -566,8 +588,10 @@ fn conflict<'a>(app: &App, id: u32) -> Option<Element<'a, Message>> {
         },
     };
     let name = plain(&title_and_rest(&app.lib, &app.dates, other).0);
-    let link = button::custom(text::caption(fl!("show", name = name)))
+    let shows = container(text::caption(fl!("show", name = name))).center_y(Length::Fill);
+    let link = button::custom(shows)
         .padding(0)
+        .height(Length::Fixed(f32::from(spacing().space_l)))
         .class(theme::Button::Link)
         .on_press(Message::Select(other.id));
     let column = column::with_capacity(2)
@@ -575,11 +599,28 @@ fn conflict<'a>(app: &App, id: u32) -> Option<Element<'a, Message>> {
         .push(link);
     Some(
         row::with_capacity(2)
-            .spacing(GAP)
+            .spacing(gap())
             .push(warning_icon())
             .push(column.width(Length::Fill))
             .into(),
     )
+}
+
+/// A switch inside a button: the button takes the keyboard, which the switch cannot.
+pub fn switch_button<'a>(
+    on: bool,
+    id: widget::Id,
+    press: Message,
+    toggle: fn(bool) -> Message,
+) -> Element<'a, Message> {
+    let height = f32::from(spacing().space_l);
+    button::custom(container(widget::toggler(on).on_toggle(toggle)).center_y(Length::Fill))
+        .id(id)
+        .padding([0, spacing().space_xxxs])
+        .height(Length::Fixed(height))
+        .class(plain_style(false))
+        .on_press(press)
+        .into()
 }
 
 /// The names of the fields, the abbreviation and the switch.
@@ -600,23 +641,16 @@ fn fields<'a>(app: &'a App, s: &'a Snippet) -> Element<'a, Message> {
     let switch = labeled(
         fl!("on"),
         // A button around the switch takes the keyboard, which the switch cannot.
-        container(
-            button::custom(widget::toggler(s.on).on_toggle(Message::On))
-                .id(app.switch_id.clone())
-                .padding(4)
-                .class(plain_style(false))
-                .on_press(Message::On(!s.on)),
-        )
-        .center_y(Length::Fixed(32.0)),
+        switch_button(s.on, app.switch_id.clone(), Message::On(!s.on), Message::On),
     );
     let width = if warns { 200.0 } else { ABBREVIATION_W };
     // Counted with the widest abbreviation, so the fields don't move while one is typed.
     let sidebar = if app.has_sidebar_beside() {
-        SIDEBAR_W + GAP
+        SIDEBAR_W + gap()
     } else {
         0.0
     };
-    let pane = app.room() - sidebar - LIST_W - GAP;
+    let pane = app.room() - sidebar - LIST_W - gap();
     let wide = app.has_two_panes() && pane >= FIELDS_BESIDE;
     let abbreviation = labeled(fl!("abbreviation"), abbreviation).width(if wide {
         Length::Fixed(width)
@@ -626,18 +660,18 @@ fn fields<'a>(app: &'a App, s: &'a Snippet) -> Element<'a, Message> {
     let message = conflict(app, s.id);
     let fields: Element<'a, Message> = if wide {
         row::with_capacity(3)
-            .spacing(16)
+            .spacing(spacing().space_s)
             .push(name)
             .push(abbreviation)
             .push(switch)
             .into()
     } else {
         column::with_capacity(2)
-            .spacing(12)
+            .spacing(spacing().space_xs)
             .push(name)
             .push(
                 row::with_capacity(2)
-                    .spacing(16)
+                    .spacing(spacing().space_s)
                     .push(abbreviation)
                     .push(switch),
             )
@@ -646,7 +680,8 @@ fn fields<'a>(app: &'a App, s: &'a Snippet) -> Element<'a, Message> {
     // In line with the abbreviation, and as far as the switch goes.
     let below = |e: Element<'a, Message>| {
         let room = if wide {
-            Length::Fixed(width + 16.0 + SWITCH_W)
+            // The switch with the room around it.
+            Length::Fixed(width + f32::from(spacing().space_s) + SWITCH_W + 2.0 * row_gap())
         } else {
             Length::Fill
         };
@@ -654,7 +689,7 @@ fn fields<'a>(app: &'a App, s: &'a Snippet) -> Element<'a, Message> {
             .width(Length::Fill)
             .align_x(Alignment::End)
     };
-    let mut c = column::with_capacity(3).spacing(6).push(fields);
+    let mut c = column::with_capacity(3).spacing(gap()).push(fields);
     if too_short(s) {
         let words = text::caption(fl!("too-short")).class(theme::Text::Custom(warning));
         c = c.push(below(words.into()));
@@ -688,13 +723,15 @@ fn menu_entry<'a>(
         words
     };
     let line = row::with_capacity(2)
-        .spacing(10)
+        .spacing(spacing().space_xs)
+        .height(Length::Fill)
         .align_y(Alignment::Center)
         .push(symbol(glyph, 16))
         .push(words);
     button::custom(line)
-        .padding([6, 10])
+        .padding([0, spacing().space_xs])
         .width(Length::Fill)
+        .height(Length::Fixed(f32::from(spacing().space_l)))
         .class(plain_style(marked))
         .on_press_maybe(m)
         .into()
@@ -702,7 +739,7 @@ fn menu_entry<'a>(
 
 fn menu_divider<'a>() -> Element<'a, Message> {
     container(widget::divider::horizontal::default())
-        .padding([4, 6])
+        .padding([spacing().space_xxxs, spacing().space_xxs])
         .into()
 }
 
@@ -760,8 +797,8 @@ fn hanging<'a>(
 ) -> Element<'a, Message> {
     let mut popover = widget::popover(button).position(widget::popover::Position::Point(at));
     if let Some(entries) = entries {
-        let menu = container(widget::scrollable(entries.padding(6)))
-            .max_height(MENU_MOST)
+        let menu = container(widget::scrollable(entries.padding(spacing().space_xxs)))
+            .max_height(menu_most())
             .width(Length::Fixed(width))
             .class(theme::Container::Dropdown);
         popover = popover
@@ -788,8 +825,10 @@ fn insert_button<'a>(app: &App) -> Element<'a, Message> {
         }
         list
     });
-    // Its right edge under the button's.
-    let at = Point::new(-132.0, 40.0);
+    // Its right edge under the button's, which is its word and arrow and the padding beside them.
+    let s = spacing();
+    let button = 56.0 + 2.0 * f32::from(s.space_s);
+    let at = Point::new(button - 220.0, f32::from(s.space_l) + gap());
     hanging(toggle, entries, 220.0, at, Message::InsertMenu(false))
 }
 
@@ -804,17 +843,19 @@ fn group_button<'a>(app: &'a App) -> Element<'a, Message> {
     let marked = app.menu_mark.unwrap_or(chosen);
     let entries = app.group_open.then(|| {
         let rows = app.group_names.iter().enumerate().map(|(i, name)| {
-            button::custom(one(text::body(name.clone())))
-                .padding([6, 10])
+            button::custom(one(text::body(name.clone())).height(Length::Fill).center())
+                .padding([0, spacing().space_xs])
                 .width(Length::Fill)
+                .height(Length::Fixed(f32::from(spacing().space_l)))
                 .class(plain_style(i == marked))
                 .on_press(Message::SetGroup(i))
                 .into()
         });
         column::with_children(rows.collect::<Vec<_>>())
     });
-    let height = (app.group_names.len() as f32 * MENU_ROW_H + 12.0).min(MENU_MOST);
-    let at = Point::new(0.0, -height - 4.0);
+    let rows = app.group_names.len() as f32 * f32::from(spacing().space_l);
+    let height = (rows + 2.0 * gap()).min(menu_most());
+    let at = Point::new(0.0, -height - row_gap());
     hanging(toggle, entries, 220.0, at, Message::GroupMenu(false))
 }
 
@@ -980,7 +1021,7 @@ fn preview_box<'a>(app: &App, s: &Snippet) -> Element<'a, Message> {
         .width(Length::Fill)
         .on_link_click(|()| Message::None);
     container(words)
-        .padding(12)
+        .padding(spacing().space_xs)
         .width(Length::Fill)
         .class(theme::Container::custom(|t| {
             let c = t.cosmic();
@@ -998,8 +1039,14 @@ fn preview_box<'a>(app: &App, s: &Snippet) -> Element<'a, Message> {
 
 fn editor<'a>(app: &'a App, s: &'a Snippet) -> Element<'a, Message> {
     let wide = app.has_two_panes();
-    let (side, top) = if wide { (24.0, 16.0) } else { (16.0, 12.0) };
-    let mut body = column::with_capacity(5).spacing(if wide { 16 } else { 12 });
+    let s_ = spacing();
+    let (side, top) = if wide {
+        (s_.space_m, s_.space_s)
+    } else {
+        (s_.space_s, s_.space_xs)
+    };
+    let (side, top) = (f32::from(side), f32::from(top));
+    let mut body = column::with_capacity(5).spacing(if wide { s_.space_s } else { s_.space_xs });
     if !wide {
         let back = app
             .group
@@ -1020,7 +1067,7 @@ fn editor<'a>(app: &'a App, s: &'a Snippet) -> Element<'a, Message> {
         .push(fields(app, s))
         .push(
             column::with_capacity(2)
-                .spacing(6)
+                .spacing(gap())
                 .push(head)
                 .push(text_box(app)),
         )
@@ -1040,10 +1087,10 @@ fn editor<'a>(app: &'a App, s: &'a Snippet) -> Element<'a, Message> {
     .on_scroll(|v| Message::PaneScrolled(v.absolute_offset().y, v.bounds().height))
     .height(Length::Fill);
     let foot = row::with_capacity(4)
-        .spacing(GAP)
+        .spacing(gap())
         .align_y(Alignment::Center)
         .padding(Padding {
-            top: GAP,
+            top: gap(),
             bottom: top,
             left: side,
             right: side,
@@ -1070,7 +1117,7 @@ fn editor<'a>(app: &'a App, s: &'a Snippet) -> Element<'a, Message> {
 fn empty_page<'a>(app: &App) -> Element<'a, Message> {
     // The shared empty page takes a system icon only; this one is the app's own.
     let body = column::with_capacity(5)
-        .spacing(12)
+        .spacing(spacing().space_xs)
         .align_x(Alignment::Center)
         .max_width(520.0)
         .push(symbol(include_bytes!("../res/icons/snippet.svg"), 64))
@@ -1087,7 +1134,7 @@ fn empty_page<'a>(app: &App) -> Element<'a, Message> {
         )
         .push(
             row::with_capacity(2)
-                .spacing(GAP)
+                .spacing(gap())
                 .push(
                     button::standard(fl!("menu-import"))
                         .on_press_maybe((!app.locked).then_some(Message::Menu(MenuAction::Import))),
@@ -1098,15 +1145,21 @@ fn empty_page<'a>(app: &App) -> Element<'a, Message> {
                         .on_press(Message::Menu(MenuAction::New)),
                 ),
         );
-    pane(container(body).center(Length::Fill).padding(24))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    pane(
+        container(body)
+            .center(Length::Fill)
+            .padding(spacing().space_m),
+    )
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
 }
 
 /// A line above the bottom edge: words, and what to do about them.
 fn bar<'a>(warns: bool, words: String, buttons: Vec<Element<'a, Message>>) -> Element<'a, Message> {
-    let mut line = row::with_capacity(4).spacing(12).align_y(Alignment::Center);
+    let mut line = row::with_capacity(4)
+        .spacing(spacing().space_xs)
+        .align_y(Alignment::Center);
     if warns {
         line = line.push(warning_icon());
     }
@@ -1116,10 +1169,10 @@ fn bar<'a>(warns: bool, words: String, buttons: Vec<Element<'a, Message>>) -> El
     }
     pane(line)
         .padding(Padding {
-            top: 8.0,
-            bottom: 8.0,
-            left: 16.0,
-            right: 8.0,
+            top: gap(),
+            bottom: gap(),
+            left: f32::from(spacing().space_s),
+            right: gap(),
         })
         .width(Length::Fill)
         .center_y(Length::Shrink)
@@ -1169,7 +1222,7 @@ fn bars(app: &App) -> Vec<Element<'_, Message>> {
 
 pub fn content(app: &App) -> Element<'_, Message> {
     let open = app.open.and_then(|id| app.lib.get(id));
-    let mut panes = row::with_capacity(3).spacing(GAP).height(Length::Fill);
+    let mut panes = row::with_capacity(3).spacing(gap()).height(Length::Fill);
     panes = panes.push(cosmic_ext_parts::named::alone(container(
         if app.has_sidebar_beside() {
             side(app, false)
@@ -1194,12 +1247,12 @@ pub fn content(app: &App) -> Element<'_, Message> {
             None => list(app, Length::Fill),
         });
     }
-    let mut all = column::with_capacity(4).spacing(GAP).push(panes);
+    let mut all = column::with_capacity(4).spacing(gap()).push(panes);
     for b in bars(app) {
         all = all.push(b);
     }
     let base = container(all).padding(Padding {
-        bottom: GAP,
+        bottom: gap(),
         ..Padding::ZERO
     });
     // The stack is there without the overlay too, so the content keeps its place in it.

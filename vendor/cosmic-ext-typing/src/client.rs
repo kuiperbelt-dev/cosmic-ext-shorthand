@@ -107,14 +107,7 @@ impl Drop for Client {
 /// In a systemd scope of its own. Otherwise it would end with the app that happened to start it, and the other apps
 /// would lose it.
 fn start(program: &Path) -> io::Result<()> {
-    let log = std::fs::File::create(proto::socket_path()?.with_extension("log"))?;
-    let spawn = |mut c: Command| {
-        c.stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(log.try_clone()?)
-            .process_group(0)
-            .spawn()
-    };
+    let spawn = |mut c: Command| c.stdin(Stdio::null()).stdout(Stdio::null()).process_group(0).spawn();
     let mut scope = Command::new("systemd-run");
     scope.args([
         "--user",

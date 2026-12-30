@@ -23,7 +23,7 @@ pub const SIZE: f32 = 14.0;
 pub const LINE: f32 = 28.0;
 pub const PAD: f32 = 12.0;
 
-const PILL_H: f32 = 22.0;
+const PILL_H: f32 = 24.0;
 const ICON: f32 = 12.0;
 
 /// A pointer that moves further than this while pressed is dragging.

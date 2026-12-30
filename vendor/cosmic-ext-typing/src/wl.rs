@@ -40,7 +40,7 @@ use crate::focus::{Windows, is_cosmic};
 use crate::proto::{Before, FieldState};
 use crate::target::Kind;
 use crate::type_out::parts;
-use crate::{grab, guard, log};
+use crate::{grab, guard};
 
 const BACKSPACE: u32 = 14;
 const LEFT_SHIFT: u32 = 42;
@@ -385,12 +385,18 @@ impl Desktop {
         let shares_map = Desktop::open()?.can_share_map().unwrap_or(false);
         let mut d = Desktop::open()?;
         if d.wl.windows.info.is_none() || d.wl.list.is_none() {
-            log("this desktop does not say which window has the focus");
+            cosmic_ext_log::warning!(
+                "windows-not-watched",
+                "This desktop does not say which window has the focus"
+            );
         }
         if shares_map {
             d.share_map()?;
         } else {
-            log("this desktop needs a copy of the key map; Caps Lock may not last while snippets are on");
+            cosmic_ext_log::warning!(
+                "key-map-copied",
+                "This desktop needs a copy of the key map; Caps Lock may not last while snippets are on"
+            );
         }
         d.roundtrip()?;
         d.take_seat()?;
@@ -449,14 +455,20 @@ impl Desktop {
         };
         d.roundtrip()?;
         let (Some(seat), Some(_), Some(keyboards)) = (&d.wl.seat, &d.wl.methods, &d.wl.keyboards) else {
-            return Err(other("this desktop does not let programs insert text"));
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "no input method or virtual keyboard",
+            ));
         };
         d.wl.forward = Some(keyboards.create_virtual_keyboard(seat, &qh, ()));
         match &d.wl.idle {
             Some(i) => [SHORT_REST, LONG_REST]
                 .into_iter()
                 .for_each(|rest| drop(i.get_input_idle_notification(rest, seat, &qh, rest))),
-            None => log("this desktop does not say when the mouse is used; menus may stay shut while snippets are on"),
+            None => cosmic_ext_log::warning!(
+                "mouse-not-watched",
+                "This desktop does not say when the mouse is used; menus may stay shut while snippets are on"
+            ),
         }
         Ok(d)
     }
@@ -1041,7 +1053,7 @@ impl Dispatch<ZwpInputMethodKeyboardGrabV2, ()> for Wl {
                 };
                 s.keys = map.ok().flatten().map(|m| Keys::new(m, &s.context));
                 if s.keys.is_none() {
-                    log("the key map cannot be read");
+                    cosmic_ext_log::warning!("key-map-unreadable", "The key map could not be read");
                 }
                 s.update_engine();
             }

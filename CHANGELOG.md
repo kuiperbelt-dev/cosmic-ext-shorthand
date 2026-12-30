@@ -1,5 +1,10 @@
 # Shorthand changelog
 
+## 0.2.2 (2026-12-30)
+
+- Buttons and spacing follow the density set in COSMIC.
+- Problems are written to the system log.
+
 ## 0.2.1 (2026-12-29)
 
 - Characters can open at the text cursor, and put emoji into the text, while Shorthand is running.
