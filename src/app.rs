@@ -471,7 +471,11 @@ impl App {
             }
             Err(e) => {
                 if !self.save_failed {
-                    cosmic_ext_log::error!("snippets-save-failed", "The snippets could not be saved: {:?}", e.kind());
+                    cosmic_ext_log::error!(
+                        "snippets-save-failed",
+                        "The snippets could not be saved: {:?}",
+                        e.kind()
+                    );
                 }
                 self.save_failed = true;
             }
@@ -1866,7 +1870,10 @@ impl App {
                     && let Err(_) =
                         keys::switch_off(&p, &keys::command(), &self.config.shortcut_receipt)
                 {
-                    cosmic_ext_log::error!("shortcut-change-failed", "The shortcut was not removed");
+                    cosmic_ext_log::error!(
+                        "shortcut-change-failed",
+                        "The shortcut was not removed"
+                    );
                 }
                 self.config.shortcut_receipt.clear();
                 self.shortcut = shortcut_state();
@@ -1970,7 +1977,10 @@ impl cosmic::Application for App {
                 Err(Problem::Newer) => "a newer version wrote it",
                 _ => "it cannot be read",
             };
-            cosmic_ext_log::warning!("snippet-file-locked", "The snippet file is left alone: {why}");
+            cosmic_ext_log::warning!(
+                "snippet-file-locked",
+                "The snippet file is left alone: {why}"
+            );
         }
         let damaged = opened
             .set_aside

@@ -35,7 +35,10 @@ pub fn init() {
         Box::from(DefaultLocalizer::new(&*LANGUAGE_LOADER, &Localizations));
     let requested = i18n_embed::DesktopLanguageRequester::requested_languages();
     if localizer.select(&requested).is_err() {
-        cosmic_ext_log::warning!("language-fallback", "The desktop's language could not be chosen");
+        cosmic_ext_log::warning!(
+            "language-fallback",
+            "The desktop's language could not be chosen"
+        );
     }
     LANGUAGE_LOADER.set_use_isolating(false);
 }

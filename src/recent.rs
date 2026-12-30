@@ -44,6 +44,10 @@ pub fn used(id: u32) {
         .and_then(|()| std::fs::write(&new, text))
         .and_then(|()| std::fs::rename(&new, &path));
     if let Err(e) = written {
-        cosmic_ext_log::warning!("recent-save-failed", "The last used snippets could not be noted: {:?}", e.kind());
+        cosmic_ext_log::warning!(
+            "recent-save-failed",
+            "The last used snippets could not be noted: {:?}",
+            e.kind()
+        );
     }
 }

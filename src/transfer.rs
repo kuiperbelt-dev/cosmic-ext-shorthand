@@ -35,7 +35,11 @@ pub async fn export(suggested: String, library: Library) -> Option<bool> {
     };
     let written = tokio::task::spawn_blocking(move || {
         store::save(&path, &library).inspect_err(|e| {
-            cosmic_ext_log::error!("export-failed", "The export could not be saved: {:?}", e.kind());
+            cosmic_ext_log::error!(
+                "export-failed",
+                "The export could not be saved: {:?}",
+                e.kind()
+            );
         })
     });
     Some(matches!(written.await, Ok(Ok(()))))

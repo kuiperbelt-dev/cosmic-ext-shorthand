@@ -76,7 +76,11 @@ pub fn start(args: &[&str]) -> bool {
             true
         }
         Err(e) => {
-            cosmic_ext_log::error!("start-failed", "A second Shorthand program could not be started: {:?}", e.kind());
+            cosmic_ext_log::error!(
+                "start-failed",
+                "A second Shorthand program could not be started: {:?}",
+                e.kind()
+            );
             false
         }
     }

@@ -60,7 +60,13 @@ pub fn hold() {
     }
     let mut options = copy::Options::new();
     options.foreground(true);
-    if options.copy(copy::Source::Bytes(text.into()), copy::MimeType::Text).is_err() {
-        cosmic_ext_log::error!("clipboard-failed", "The text could not be put on the clipboard");
+    if options
+        .copy(copy::Source::Bytes(text.into()), copy::MimeType::Text)
+        .is_err()
+    {
+        cosmic_ext_log::error!(
+            "clipboard-failed",
+            "The text could not be put on the clipboard"
+        );
     }
 }

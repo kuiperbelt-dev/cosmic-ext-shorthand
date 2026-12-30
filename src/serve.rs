@@ -128,7 +128,11 @@ fn renew() {
     if program.is_file() {
         cosmic_ext_log::debug!("updated", "Updated; starting again");
         let e = std::process::Command::new(program).arg("serve").exec();
-        cosmic_ext_log::warning!("update-not-started", "The updated program does not start: {:?}", e.kind());
+        cosmic_ext_log::warning!(
+            "update-not-started",
+            "The updated program does not start: {:?}",
+            e.kind()
+        );
     }
 }
 
@@ -191,7 +195,10 @@ fn serve(file: &Path) -> ControlFlow<()> {
     let _watcher = match watch(file, tx.clone()) {
         Ok(w) => w,
         Err(_) => {
-            cosmic_ext_log::error!("watch-failed", "The snippet file cannot be watched, so no abbreviation expands");
+            cosmic_ext_log::error!(
+                "watch-failed",
+                "The snippet file cannot be watched, so no abbreviation expands"
+            );
             return ControlFlow::Break(());
         }
     };
@@ -208,7 +215,10 @@ fn serve(file: &Path) -> ControlFlow<()> {
         match Client::open(&program) {
             Ok((client, lines)) => {
                 if std::mem::take(&mut missing) {
-                    cosmic_ext_log::info!("typing-service-back", "The typing service answers again");
+                    cosmic_ext_log::info!(
+                        "typing-service-back",
+                        "The typing service answers again"
+                    );
                 }
                 again = AGAIN;
                 connection += 1;
@@ -225,12 +235,19 @@ fn serve(file: &Path) -> ControlFlow<()> {
                     break;
                 }
                 if desktop_there() {
-                    cosmic_ext_log::warning!("typing-service-lost", "The typing service ended; connecting again");
+                    cosmic_ext_log::warning!(
+                        "typing-service-lost",
+                        "The typing service ended; connecting again"
+                    );
                 }
             }
             Err(e) => {
                 if !std::mem::replace(&mut missing, true) {
-                    cosmic_ext_log::warning!("typing-service-missing", "No typing service, trying again: {:?}", e.kind());
+                    cosmic_ext_log::warning!(
+                        "typing-service-missing",
+                        "No typing service, trying again: {:?}",
+                        e.kind()
+                    );
                 }
                 pause(again)?;
                 again = (again * 2).min(AGAIN_MOST);
