@@ -2,7 +2,7 @@
 
 # Shorthand
 
-Type a few letters in any program and get the whole text: your address, a signature, a reply you write ten times a week. It works like the text replacements on a Mac or an iPhone, and can fill in dates, names and choices too.
+A text expander for any program. Type a short abbreviation and get the whole text, with dates, names and choices filled in.
 
 [Manual](docs/MANUAL.md) · [kuiperbelt.dev/shorthand](https://kuiperbelt.dev/shorthand/) · [What's new](CHANGELOG.md)
 
