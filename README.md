@@ -1,33 +1,29 @@
-<img src="res/dev.kuiperbelt.Shorthand.svg" alt="" width="96" align="right">
+<img src="https://raw.githubusercontent.com/kuiperbelt-dev/cosmic-ext-shorthand/main/res/dev.kuiperbelt.Shorthand.svg" alt="" width="96" align="right">
 
 # Shorthand
 
 A text expander for any program. Type a short abbreviation and get the whole text, with dates, names and choices filled in.
 
-[Manual](docs/MANUAL.md) · [kuiperbelt.dev/shorthand](https://kuiperbelt.dev/shorthand/) · [What's new](CHANGELOG.md)
+[Manual](https://github.com/kuiperbelt-dev/cosmic-ext-shorthand/blob/main/docs/MANUAL.md) · [kuiperbelt.dev/shorthand](https://kuiperbelt.dev/shorthand/) · [What's new](https://github.com/kuiperbelt-dev/cosmic-ext-shorthand/blob/main/CHANGELOG.md)
 
-![A list of snippets, and one of them open](docs/images/main.png)
+![A list of snippets, and one of them open](https://raw.githubusercontent.com/kuiperbelt-dev/cosmic-ext-shorthand/main/docs/images/main.png)
 
 Type `;addr` and your address is there. You choose the abbreviations.
 
 ## Install
 
-Add my package source once, and you get updates with the rest of your system:
+For the COSMIC desktop on Pop!_OS, Ubuntu 24.04 or newer, Debian 13, and Fedora 44 and 45, on 64-bit Intel and AMD processors.
+
+On Pop!_OS, Ubuntu and Debian, add my package source once, and you get updates with the rest of your system:
 
 ```sh
-curl -LO https://apt.kuiperbelt.dev/kuiperbelt-archive.deb
+wget https://apt.kuiperbelt.dev/kuiperbelt-archive.deb
 sudo apt install ./kuiperbelt-archive.deb
 sudo apt update
 sudo apt install cosmic-ext-shorthand
 ```
 
 After that all my apps are in COSMIC Store too.
-
-If you'd rather not add it, download the `.deb` from the [releases page](https://github.com/kuiperbelt-dev/cosmic-ext-shorthand/releases), open a terminal in the folder it's in, and run:
-
-```sh
-sudo apt install ./cosmic-ext-shorthand_*_amd64.deb
-```
 
 On Fedora:
 
@@ -37,7 +33,7 @@ sudo curl -Lo /etc/yum.repos.d/kuiperbelt.repo \
 sudo dnf install cosmic-ext-shorthand
 ```
 
-It's for the COSMIC desktop on Pop!_OS, Ubuntu 24.04 or newer, Debian 13, and Fedora 44 and 45, on 64-bit Intel and AMD processors.
+To install without the package source, download the `.deb` from the [releases page](https://github.com/kuiperbelt-dev/cosmic-ext-shorthand/releases), open a terminal in that folder and run `sudo apt install ./cosmic-ext-shorthand_*_amd64.deb`. The Fedora `.rpm` is on the same page.
 
 If you use [Prattle](https://github.com/kuiperbelt-dev/cosmic-ext-prattle), you need version 0.2.4 or newer of it.
 
@@ -95,17 +91,15 @@ just build-release
 sudo just install
 ```
 
-`tools/build-deb.sh` makes the `.deb`. Run it on Ubuntu 24.04 with Rust installed; it gets the rest with `apt`. `just test` runs the tests. [docs/DESIGN.md](docs/DESIGN.md) describes how it works.
-
 ## Feedback and contributing
 
 My apps don't phone home, so I only know what you tell me. What broke, what's missing, what gets on your nerves? [Send feedback](https://kuiperbelt.dev/feedback/) or open an [issue](https://github.com/kuiperbelt-dev/cosmic-ext-shorthand/issues). Tell me if you like something, too.
 
-If you like to tinker, it's all here. Take Shorthand apart, build your own version, send me a pull request.
+If you like to tinker, it's all here. Take Shorthand apart, build your own version, send me a pull request. [docs/DESIGN.md](https://github.com/kuiperbelt-dev/cosmic-ext-shorthand/blob/main/docs/DESIGN.md) explains how it works inside.
 
 ## License
 
-[GPL-3.0-or-later](LICENSE). The package includes some GPL-3.0-only code from COSMIC, so the package as a whole is GPL-3.0. [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) lists everything built into it.
+[GPL-3.0-or-later](https://github.com/kuiperbelt-dev/cosmic-ext-shorthand/blob/main/LICENSE). The package includes some GPL-3.0-only code from COSMIC, so the package as a whole is GPL-3.0. [THIRD-PARTY-LICENSES.md](https://github.com/kuiperbelt-dev/cosmic-ext-shorthand/blob/main/THIRD-PARTY-LICENSES.md) lists everything built into it.
 
 COSMIC is a trademark of System76, Inc. Shorthand is an independent project and is not affiliated with or endorsed by System76.
 
