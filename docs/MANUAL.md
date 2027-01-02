@@ -31,6 +31,9 @@ This manual covers using it. For installing and building, see the [README](../RE
 
 The window doesn't have to stay open, and Shorthand starts by itself when you log in.
 
+[Characters](https://github.com/kuiperbelt-dev/cosmic-ext-characters) keeps working beside it: emoji go into your text,
+and its popup can open at the text cursor. It needs Characters 0.1.5 or newer.
+
 The list is in order of the names, or of the texts where there is no name. Right-click a snippet to turn it off, duplicate
 it, move it to a group or delete it. A duplicate has no abbreviation until you give it one.
 
